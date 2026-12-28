@@ -1,0 +1,43 @@
+name: macOS app
+on:
+  push:
+    branches: [main, macos]
+    paths: ['Sources/**', 'Sounds/**', 'Languages/**', 'build.sh', '.github/workflows/macos.yml']
+  pull_request:
+    paths: ['Sources/**', 'Sounds/**', 'Languages/**', 'build.sh', '.github/workflows/macos.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env: { SONGSONG_CURSOR_DIR: '${{ github.workspace }}/ci/settings' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./build.sh --no-install
+      - name: Check bundle
+        run: |
+          APP="build/Songsong Cursor.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          lipo -archs "$APP/Contents/MacOS/SongsongCursor"
+          unzip -tq build/Songsong-Cursor.zip
+      - name: Test
+        run: |
+          python3 Languages/check.py
+          APP="build/Songsong Cursor.app/Contents/MacOS/SongsongCursor"
+          mkdir -p ci/settings ci/shots/badges ci/shots/ui
+          "$APP" --logictest
+          "$APP" --badges "$PWD/ci/shots/badges"
+          "$APP" --sheet "$PWD/ci/shots/sheet.png"
+          "$APP" --toys "$PWD/ci/shots/toys.png"
+          "$APP" --langsheet "$PWD/ci/shots/ui" --quick
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos
+          if-no-files-found: ignore
+          path: |
+            build/Songsong-Cursor.zip
+            ci/shots
