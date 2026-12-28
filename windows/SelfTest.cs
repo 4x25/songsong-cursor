@@ -70,6 +70,7 @@ static class SelfTest
         f = Fresh(); Go(0.6, f, (t, i) => At(900, 500)); Go(1.5, f, (t, i) => At(900, 500)); Check("turns back to face you", M.abs(M.wrapAngle(f.anim.heading + 0.8f)) < 0.1f, f.anim.heading);
         var js = new System.Web.Script.Serialization.JavaScriptSerializer(); int lost = 0;
         for (int i = 0; i < 200; i++) { var r = Style.Surprise(); if (Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(r.ToJson()))).Key != r.Key) lost++; } Check("styles survive saving", lost == 0, lost);
+        Check("Windows only offers options it can draw", !Style.Patterns.Contains(Pattern.suit) && !Style.Patterns.Contains(Pattern.hood) && !Style.Accessories.Contains(Accessory.cape) && Style.PatternLabels.Length == 7 && Style.AccessoryLabels.Length == 5);
         var mac = Style.FromJson(js.Deserialize<Dictionary<string, object>>("{\"id\":\"X\",\"name\":\"From a Mac\",\"animal\":\"fox\",\"pattern\":2,\"accessory\":\"bow\",\"fluff\":2.4000000953674316,\"nose\":true,\"emoji\":\"\U0001F438\"}")); Check("opens a style made on a Mac", mac.animal == Animal.fox && mac.pattern == Pattern.tuxedo && mac.accessory == Accessory.bow && mac.nose);
         Check("Songsong is the only built-in", Style.Builtins.Length == 1 && Style.Builtins[0].id == "songsong" && Style.Builtins[0].name == "Songsong" && Style.Builtins[0].pattern == Pattern.lynx && Style.Builtins[0].accessory == Accessory.jacket);
         var songsong = Style.Builtins.Single(x => x.id == "songsong").Copy(); songsong.id = "copy"; songsong.accessoryColor = "39B3A3";

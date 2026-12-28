@@ -28,9 +28,10 @@ sealed class Style
     public string word = "MEOW!", emoji = "\U0001F438", imageFile = null;
 
     public static string[] AnimalLabels => Enum.GetNames(typeof(Animal)).Select(n => Lang.L("animal." + n)).ToArray();
-    public static readonly Pattern[] Patterns = (Pattern[])Enum.GetValues(typeof(Pattern));
+    public static readonly Pattern[] Patterns = { Pattern.solid, Pattern.tabby, Pattern.tuxedo, Pattern.patches, Pattern.points, Pattern.spots, Pattern.lynx };
     public static string[] PatternLabels => Patterns.Select(n => Lang.L("pattern." + n)).ToArray();
-    public static string[] AccessoryLabels => Enum.GetNames(typeof(Accessory)).Select(n => Lang.L("wear." + n)).ToArray();
+    public static readonly Accessory[] Accessories = { Accessory.none, Accessory.collar, Accessory.bow, Accessory.santa, Accessory.jacket };
+    public static string[] AccessoryLabels => Accessories.Select(n => Lang.L("wear." + n)).ToArray();
     public static string Word(Animal a) => new[] { "MEOW!", "YIP!", "SQUEAK!", "ROAR!", "WOOF!", "HEY!" }[(int)a];
 
     public static readonly Style[] Builtins = {
@@ -83,7 +84,7 @@ sealed class Style
         s.fur2 = Hsb(h + In(-0.08, 0.08), In(0.2, 0.7), dark ? In(0.6, 1) : In(0.3, 0.6));
         s.eye = Hsb(h + 0.5, 0.65, 0.95); s.pupil = "101010"; s.pupilSize = (float)In(0.6, 0.85);
         s.inner = Hsb(0.98, 0.3, 0.92); s.nose = R.Next(2) == 0; s.accent = s.eye;
-        s.accessory = Pick((Accessory[])Enum.GetValues(typeof(Accessory))); s.accessoryColor = Hsb(h + 0.35, 0.75, 0.85);
+        s.accessory = Pick(Accessories); s.accessoryColor = Hsb(h + 0.35, 0.75, 0.85);
         s.chub = (float)In(0.88, 1.22); s.head = (float)In(0.9, 1.15); s.ears = (float)In(0.8, 1.25); s.tail = (float)In(0.7, 1.2);
         s.fluff = s.animal == Animal.fox ? 2.4f : (float)In(0.9, 1.9);
         s.outline = "FAFAF7"; s.outlineWidth = 1; s.eyeSize = 1;

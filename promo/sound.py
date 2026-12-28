@@ -128,7 +128,10 @@ put(fx, 15.2, slide(1300, 260, 0.55), 0.24); put(fx, 15.75, kick(), 0.95); put(f
 for i in range(7): put(fx, 15.95 + i * 0.2, bell(88 + [0, 4, 7, 4][i % 4], 0.4), 0.09, 0.7 * np.sin(i * 1.3))   # stars
 for t0 in (17.9, 19.4):                                                                        # sleepy breathing
     put(fx, t0, whoosh(0.7, 300, 1100), 0.15); put(fx, t0 + 0.75, whoosh(0.6, 200, 700), 0.11)
-for i, t0 in enumerate((21.7, 22.2, 22.7, 23.2, 23.7, 24.2, 24.7, 26.0)): put(fx, t0, pop(420 + 45 * i), 0.55)
+for i, t0 in enumerate((21.7, 22.2, 22.7, 23.2, 24.2, 24.7, 26.0)): put(fx, t0, pop(420 + 45 * i), 0.55)
+put(fx, 23.7, meow(0.45, 590), 0.5)
+put(fx, 25.35, meow(0.6, 620), 0.52)
+put(fx, 26.65, meow(0.65, 580), 0.55)
 for i in range(12): put(fx, 27.42 + i * 0.05, pop(380 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26][i] / 12)), 0.3, -0.5 + (i % 4) / 3)
 put(fx, 30.0, whoosh(0.45, 400, 3000), 0.32)
 for t0 in (30.82, 31.64, 32.46): put(fx, t0, tap(), 0.5)
@@ -136,7 +139,7 @@ put(fx, 33.35, pop(500), 0.5); put(fx, 34.3, meow(0.6, 620), 0.42)
 
 # the music dips under the animal voices so they stay clear
 duck = np.ones(N)
-for a, b, g in ((8.85, 9.6, 0.6), (9.65, 10.6, 0.45), (10.8, 13.5, 0.7), (25.3, 25.85, 0.5), (26.6, 27.2, 0.5), (34.25, 34.95, 0.6)): duck[int(a * SR):int(b * SR)] = g
+for a, b, g in ((8.85, 9.6, 0.6), (9.65, 10.6, 0.45), (10.8, 13.5, 0.7), (23.65, 24.22, 0.65), (25.3, 25.85, 0.5), (26.6, 27.2, 0.5), (34.25, 34.95, 0.6)): duck[int(a * SR):int(b * SR)] = g
 w = int(0.08 * SR); duck = np.convolve(np.pad(duck, w, mode="edge"), np.ones(w) / w, "same")[w:-w]
 music *= duck[:, None]
 for b in (music, fx):                                                                          # a touch of room
