@@ -8,8 +8,8 @@ using Microsoft.Win32;
 
 static class Store
 {
-    /// Tests set CATCURSOR_DIR and get their own settings, so they never touch the real ones.
-    public static readonly string Folder = Environment.GetEnvironmentVariable("CATCURSOR_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Cat Cursor");
+    /// Tests set SONGSONG_CURSOR_DIR and get their own settings, so they never touch the real ones.
+    public static readonly string Folder = Environment.GetEnvironmentVariable("SONGSONG_CURSOR_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Songsong Cursor");
     static Store() { Directory.CreateDirectory(Folder); }
     public static void Write(string name, object o)
     {
@@ -91,7 +91,7 @@ sealed class Model
     const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public bool AtLogin
     {
-        get { using (var k = Registry.CurrentUser.OpenSubKey(Run)) return k?.GetValue("Cat Cursor") is string s && s.IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0; }
-        set { using (var k = Registry.CurrentUser.CreateSubKey(Run)) if (value) k.SetValue("Cat Cursor", "\"" + Program.Exe + "\" --background"); else k.DeleteValue("Cat Cursor", false); }
+        get { using (var k = Registry.CurrentUser.OpenSubKey(Run)) return k?.GetValue("Songsong Cursor") is string s && s.IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0; }
+        set { using (var k = Registry.CurrentUser.CreateSubKey(Run)) if (value) k.SetValue("Songsong Cursor", "\"" + Program.Exe + "\" --background"); else k.DeleteValue("Songsong Cursor", false); }
     }
 }

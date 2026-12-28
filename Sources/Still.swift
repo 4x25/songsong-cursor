@@ -122,8 +122,8 @@ enum Sticker {
 
 enum Store {
     static let folder: URL = {
-        if let t = ProcessInfo.processInfo.environment["CATCURSOR_DIR"] { return URL(fileURLWithPath: t) }   // tests
-        let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Cat Cursor")
+        if let t = ProcessInfo.processInfo.environment["SONGSONG_CURSOR_DIR"] { return URL(fileURLWithPath: t) }   // tests
+        let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Songsong Cursor")
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u
     }()
 }

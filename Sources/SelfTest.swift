@@ -87,7 +87,7 @@ enum SelfTest {
         } else { check("Songsong is in Styles", false) }
         f = fresh(); _ = run(0.6, f) { _, _ in at(900, 500) }; _ = run(1.5, f) { _, _ in at(900, 500) }
         check("turns back to face you", abs(wrapAngle(f.anim.heading + 0.8)) < 0.1, "\(f.anim.heading)")
-        if ProcessInfo.processInfo.environment["CATCURSOR_DIR"] != nil {
+        if ProcessInfo.processInfo.environment["SONGSONG_CURSOR_DIR"] != nil {
             let q = Model(), was = (q.sounds, q.soundVolume); q.sounds = false; q.soundVolume = 0.3
             check("sound settings are remembered", { let r = Model(); return !r.sounds && r.soundVolume == 0.3 }()); (q.sounds, q.soundVolume) = was
             let a = Model(); a.selected = "songsong"; a.edit { $0.fur = "3366FF" }; a.edit { $0.name = "Blue" }
@@ -115,7 +115,7 @@ enum SelfTest {
             check("keeps only the good lines of a file", bits?.texts == ["tab.style": "Look", "menu.off.mac": "Uit"], "\(bits?.texts ?? [:])")
             check("refuses broken files", read("{") == nil && read("[]") == nil && read(#"{"texts":{"tab.style":"x"}}"#) == nil && read(#"{"language":"A","texts":{}}"#) == nil)
             check("the file to translate opens again", read(Lang.template())?.texts.count == en.texts.count && Lang.template().contains("My language"))
-            if ProcessInfo.processInfo.environment["CATCURSOR_DIR"] != nil {
+            if ProcessInfo.processInfo.environment["SONGSONG_CURSOR_DIR"] != nil {
                 let u = Store.folder.appendingPathComponent("in.json"); try? #"{"language":"Nederlands","code":"nl","author":"../../An na","texts":{"tab.style":"Stijl"}}"#.write(to: u, atomically: true, encoding: .utf8)
                 let l = try? Lang.add(u), m = Model(); m.language = l?.id ?? ""
                 check("somebody's own language works", L("tab.style") == "Stijl" && L("tab.cursor") == "Cursor" && finds(["nl-BE"]) == l?.id, l?.id ?? "")

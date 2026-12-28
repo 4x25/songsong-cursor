@@ -1,21 +1,21 @@
-# Cat Cursor
+# Songsong Cursor
 
 Your mouse pointer, replaced by Songsong, a little cat that runs after your mouse.
 
-**[Download for Mac](https://github.com/brocketdesign/cat-cursor/releases/latest/download/Cat-Cursor.zip)** · macOS 14 or later, Apple Silicon and Intel
+**[Download for Mac](https://github.com/4x25/songsong-cursor/releases/latest/download/Songsong-Cursor.zip)** · macOS 14 or later, Apple Silicon and Intel
 
-**[Download for Windows](https://github.com/brocketdesign/cat-cursor/releases/latest/download/Cat-Cursor-Windows.zip)** · Windows 10 or 11, new and a little less tested
+**[Download for Windows](https://github.com/4x25/songsong-cursor/releases/latest/download/Songsong-Cursor-Windows.zip)** · Windows 10 or 11, new and a little less tested
 
 ## Install on a Mac
 
-1. Download and open the zip, then drag **Cat Cursor** to your Applications folder.
+1. Download and open the zip, then drag **Songsong Cursor** to your Applications folder.
 2. Open it. macOS blocks it the first time, because the app isn't registered with Apple (that needs a paid developer account).
 3. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 
 ## Install on Windows
 
 1. Download the zip, right-click it and choose **Extract All**.
-2. Open **Cat Cursor.exe**. Windows shows a blue warning, because the app isn't signed (that needs a paid certificate). Click **More info > Run anyway**.
+2. Open **Songsong Cursor.exe**. Windows shows a blue warning, because the app isn't signed (that needs a paid certificate). Click **More info > Run anyway**.
 
 There is nothing else to install. The cat's icon sits next to the clock, and Control-Alt-Shift-C turns it on or off. To remove the app, quit it from that icon and delete the file.
 
@@ -77,6 +77,6 @@ The settings come in two designs, red yarn and golden cat parts. Switch between 
 
 The Windows version is in `windows/` (C#, no extra packages). `dotnet build windows` makes it on a Windows PC, and GitHub builds and tests every change.
 
-On a Mac, your own styles are saved in `~/Library/Application Support/Cat Cursor/styles.json`. `CATCURSOR_DIR=$(mktemp -d) "build/Cat Cursor.app/Contents/MacOS/CatCursor" --logictest` runs the checks without moving your pointer. `promo/` draws the video and pictures, and `promo/sound.py` makes every sound and the music.
+On a Mac, your own styles are saved in `~/Library/Application Support/Songsong Cursor/styles.json`. `SONGSONG_CURSOR_DIR=$(mktemp -d) "build/Songsong Cursor.app/Contents/MacOS/SongsongCursor" --logictest` runs the checks without moving your pointer. `promo/` draws the video and pictures, and `promo/sound.py` makes every sound and the music.
 
 Inspired by the "Cat cursor" concept by [bitan paul (@bitan_builds)](https://x.com/bitan_builds/status/2136065279038029899). All code and drawings here were made from scratch.
