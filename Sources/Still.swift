@@ -57,35 +57,12 @@ enum Still {
         return c.makeImage()
     }
 
-    /// Test sheet: every hero running, turning, tapping and resting, on light and dark.
-    static func heroes(_ path: String) {
-        let list = Style.builtins.filter { $0.power != .none }, W = 1560, H = 260 * list.count, k: CGFloat = 0.9
-        guard let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-        for (n, s) in list.enumerated() {
-            let y0 = CGFloat(H - 260 * (n + 1)); c.setFillColor(NSColor(hex: "F4F4F2").cgColor); c.fill(CGRect(x: 0, y: y0, width: 1040, height: 260)); c.setFillColor(NSColor(hex: "23252B").cgColor); c.fill(CGRect(x: 1040, y: y0, width: 520, height: 260))
-            for col in 0..<3 {
-                let f = Follower(), p = Powers(); f.size = k; f.jump(to: CGPoint(x: 60, y: 90)); let dt = 1 / 60.0, end = col == 1 ? 70 : 34
-                for i in 0..<end {
-                    var m = MouseSample(); m.p = col == 1 ? CGPoint(x: 260, y: 90) : CGPoint(x: 60 + CGFloat(i) * 12.5, y: 95 + 45 * sin(CGFloat(i) * 0.12)); if col == 1 { m.leftClicks = i == 60 ? 1 : 0; if i == 0 { f.jump(to: CGPoint(x: 230, y: 90)) } }
-                    f.step(dt, m); let h = CGFloat(f.anim.heading)
-                    p.step(dt, s.power, style: s, feet: f.pos, k: k, act: f.anim.act, cue: f.cue, paw: CGPoint(x: f.pos.x + cos(h) * 33 * k, y: f.pos.y + sin(h) * 14 * k))
-                }
-                let view = CGRect(x: 0, y: 0, width: 520, height: 260), o = CGPoint(x: CGFloat(col) * 520, y: y0)
-                if let g = SparkRenderer.shared.image(p.sparks(s, k: k), view, scale: 1) { c.draw(g, in: view.offsetBy(dx: o.x, dy: o.y)) }
-                let a = f.anim, r = buildRig(a.pose, style: s, heading: a.heading, eyes: a.eyes, spinner: -1, time: a.time, wind: a.wind), box = CGRect(x: 0, y: 0, width: 240, height: 220)
-                if let g = Renderer.shared.image(r, crop: box, scale: k) { c.draw(g, in: CGRect(x: o.x + f.pos.x - 120 * k, y: o.y + f.pos.y - 58 * k, width: 240 * k, height: 220 * k)) }
-            }
-        }
-        if let i = c.makeImage() { png(i, path) }
-    }
-
-    /// Test sheet: every toy, played with the real springs, a picture every 0.35 s.
     static func toys(_ path: String) {
         let cw = 200, chh = 184, cols = 18, rows = Plaything.real.count * 2, W = cw * cols / 2, H = chh * rows * 2
         guard let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         c.setFillColor(NSColor(hex: "F4F4F2").cgColor); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
         for (n, toy) in Plaything.real.enumerated() { for side in 0..<2 {
-            let a = Animator(), s = Style.builtins[[1, 0, 8, 4][(n + side) % 4]]; a.heading = side == 0 ? -2.35 : -0.8; a.toys = toy; a.play(.sit); a.snap(); a.play(.play)
+            let a = Animator(), s = Style.builtins[0]; a.heading = side == 0 ? -2.35 : -0.8; a.toys = toy; a.play(.sit); a.snap(); a.play(.play)
             for k in 0..<cols {
                 for _ in 0..<21 { a.step(1 / 60) }
                 let f = buildRig(a.pose, style: s, heading: a.heading, eyes: a.eyes, spinner: -1, time: a.time), row = (n * 2 + side) * 2 + k / 9
@@ -103,16 +80,15 @@ enum Still {
         let acts: [(Act, [Float])] = [(.idle, [0, 0.6, 1.2, 1.7]), (.walk, [0, 0.15, 0.3, 0.45]), (.run, [0, 0.1, 0.2, 0.3]), (.sit, [0, 0.8, 1.6, 2.4]), (.loading, [0, 0.4, 0.9, 1.3]), (.sleep, [0.6, 1.5, 2.4, 3.3]),
             (.leftPaw, [0.03, 0.12, 0.2, 0.4]), (.rightPaw, [0.03, 0.12, 0.2, 0.4]), (.bothPaws, [0.03, 0.12, 0.2, 0.4]), (.fall, [0.2, 0.5, 1.4, 2.4]), (.purr, [0.2, 0.7, 1.0, 1.5]), (.stretch, [0.1, 0.3, 0.6, 1.0]),
             (.meow, [0.08, 0.3, 0.6, 1.0]), (.roll, [0, 0.3, 0.7, 1.0]), (.drag, [0, 0.2, 0.4, 0.6]), (.wake, [0.05, 0.3, 0.5, 0.8])]
-        let cw = 200, chh = 184, W = cw * 8 , H = chh * 13
+        let cw = 200, chh = 184, W = cw * 8, H = chh * 11
         guard let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         c.setFillColor(NSColor(hex: "E8E8E8").cgColor); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
         func put(_ i: CGImage?, _ col: Int, _ row: Int) { if let i { c.draw(i, in: CGRect(x: col * cw, y: H - (row + 1) * chh, width: cw, height: chh)) } }
-        for (n, a) in acts.enumerated() { for (k, t) in a.1.enumerated() { put(image(Style.builtins[0], act: a.0, t: t, scale: 1), (n % 2) * 4 + k, n / 2) } }
-        for k in 0..<8 { put(image(Style.builtins[0], act: .walk, t: 0.2, heading: Float(k) * .pi / 4, scale: 1), k, 8) }
-        for k in 0..<8 { put(image(Style.builtins[1], act: .walk, t: 0.2, heading: Float(k) * .pi / 4, scale: 1), k, 9) }
-        for (k, s) in Style.builtins.prefix(12).enumerated() { put(image(s, act: k < 8 ? .idle : .sit, scale: 1), k % 8, 10 + k / 8) }
-        for k in 0..<4 { put(image(Style.builtins[k + 6], act: .walk, t: 0.2, heading: -0.6, scale: 1), 4 + k, 11) }
-        for k in 0..<8 { put(image(Style.builtins[k + 2 > 10 ? k : k + 2], act: [.sit, .sleep, .meow, .run][k % 4], t: 1 * (k % 4 == 2 ? 0.3 : 1.5), scale: 1, bones: k == 7), k, 12) }
+        let s = Style.builtins[0]; var plain = s; plain.accessory = .none
+        for (n, a) in acts.enumerated() { for (k, t) in a.1.enumerated() { put(image(s, act: a.0, t: t, scale: 1), (n % 2) * 4 + k, n / 2) } }
+        for k in 0..<8 { put(image(s, act: .walk, t: 0.2, heading: Float(k) * .pi / 4, scale: 1), k, 8) }
+        for k in 0..<8 { put(image(plain, act: .walk, t: 0.2, heading: Float(k) * .pi / 4, scale: 1), k, 9) }
+        for k in 0..<8 { put(image(s, act: [.sit, .sleep, .meow, .run][k % 4], t: 1 * (k % 4 == 2 ? 0.3 : 1.5), scale: 1, bones: k == 7), k, 10) }
         if let i = c.makeImage() { png(i, path) }
     }
 }

@@ -90,9 +90,9 @@ enum Thumbs {
 struct Studio: View {
     @ObservedObject var model: Model
     @StateObject var stage = Stage()
-    @State var tab = CommandLine.arguments.contains("--cursortab") ? 5 : 0
-    @State private var confirmDelete: Style?
-    @State private var speaking = false
+    @ViewState var tab = CommandLine.arguments.contains("--cursortab") ? 5 : 0
+    @ViewState private var confirmDelete: Style?
+    @ViewState private var speaking = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -136,9 +136,14 @@ struct Studio: View {
     private var looks: some View {
         HStack(spacing: 2) {
             ForEach(Look.allCases) { k in
+                let selected = model.look == k
+                let label = L("look.title") + ": " + L("look.\(k.rawValue)")
                 Button { withAnimation(.easeOut(duration: 0.15)) { model.look = k } } label: {
-                    Group { if k == .yarn { Ball(side: 22) } else { BitView(part: .ears, f: 0.8, style: model.current, side: 24) } }.frame(width: 36, height: 28).background(Capsule().fill(model.look == k ? .white : .clear).shadow(color: .black.opacity(model.look == k ? 0.2 : 0), radius: 1.5, y: 0.5)).contentShape(Capsule())
-                }.buttonStyle(.plain).help(L("look.title") + ": " + L("look.\(k.rawValue)")).accessibilityLabel(L("look.title") + ": " + L("look.\(k.rawValue)")).accessibilityAddTraits(model.look == k ? .isSelected : [])
+                    Group { if k == .yarn { Ball(side: 22) } else { BitView(part: .ears, f: 0.8, style: model.current, side: 24) } }
+                        .frame(width: 36, height: 28)
+                        .background(Capsule().fill(selected ? Color.white : Color.clear).shadow(color: .black.opacity(selected ? 0.2 : 0), radius: 1.5, y: 0.5))
+                        .contentShape(Capsule())
+                }.buttonStyle(.plain).help(label).accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.padding(2).background(Capsule().fill(.black.opacity(0.08)))
     }
@@ -176,7 +181,7 @@ struct Studio: View {
                             }.buttonStyle(.plain).id(s.id).accessibilityLabel(s.title).accessibilityAddTraits(s.id == model.selected ? .isSelected : [])
                         }
                     }.padding(.horizontal, 20).padding(.bottom, 16)
-                }.onAppear { let first = CommandLine.arguments.contains("--film") ? "voltpaw" : model.selected; DispatchQueue.main.async { sc.scrollTo(first, anchor: .center) } }
+                }.onAppear { let first = model.selected; DispatchQueue.main.async { sc.scrollTo(first, anchor: .center) } }
                 .onChange(of: model.selected) { _, n in withAnimation { sc.scrollTo(n, anchor: .center) } }
             }
         }
@@ -208,8 +213,8 @@ struct Settings: View {
 struct StyleEditor: View {
     @ObservedObject var model: Model
     let tab: Int
-    @State private var shown: Style?
-    @State private var wait: DispatchWorkItem?       // the pictures on the tiles follow a moment later, so dragging stays smooth
+    @ViewState private var shown: Style?
+    @ViewState private var wait: DispatchWorkItem?   // the pictures on the tiles follow a moment later, so dragging stays smooth
     private func bind<T>(_ k: WritableKeyPath<Style, T>) -> Binding<T> { Binding(get: { model.current[keyPath: k] }, set: { v in model.edit { $0[keyPath: k] = v } }) }
     private func color(_ t: String, _ k: WritableKeyPath<Style, String>) -> some View { Swatches(label: t, look: model.look, hex: bind(k)) }
     private func slider(_ t: String, _ p: Bit, _ k: WritableKeyPath<Style, Float>, _ r: ClosedRange<Double>) -> some View {
@@ -252,7 +257,7 @@ struct StyleEditor: View {
                 if s.animal != .bunny && s.animal != .bear { slider(L("edit.fluff"), .fluff, \.fluff, 0.8...3) }
             case 3:
                 tiles(L("edit.wearing"), Accessory.allCases, s.accessory, \.label, { $0.accessory = $1 }) { $0.accessory = $1 }
-                if s.accessory != .none || s.pattern.rawValue >= 6 { color(L("edit.itsColour"), \.accessoryColor) }
+                if s.accessory != .none || s.pattern.isSuit { color(L("edit.itsColour"), \.accessoryColor) }
                 Tiles(label: L("edit.power"), look: model.look, tint: .hex(s.accent), items: Power.allCases.map { p in .init(id: "\(p)", label: p.label, symbol: Self.powers[p], on: p == s.power, pick: { model.edit { $0.power = p } }) })
                 if s.power != .none { color(L("edit.powerColour"), \.accent) }
             default:

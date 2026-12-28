@@ -11,7 +11,7 @@ struct Prim {               // one rounded bone, already projected to the screen
     var b: SIMD4<Float>
     var sh: SIMD4<Float>    // shadow end points on the ground
     var up: SIMD4<Float>    // "back of the cat" direction in view space, w = blend softness
-    var info: SIMD4<Float>  // part, t0, t1, which ear (1 or -1)
+    var info: SIMD4<Float>  // part, t0, t1, ear side (1 or -1) or jacket front (1)
 }
 struct Uniforms {
     var view = SIMD4<Float>()       // px per unit, height px, prim count, time
@@ -20,9 +20,9 @@ struct Uniforms {
     var line = SIMD4<Float>(), inner = SIMD4<Float>(), acc = SIMD4<Float>()
     var p1 = SIMD4<Float>()         // pattern, outline width, eye mode, eye open
     var p2 = SIMD4<Float>()         // mouth, spinner (-1 = none), nose, eye size
-    var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, unused
+    var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, jacket
 }
-enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle }
+enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, button }
 
 struct RigFrame {
     var prims: [Prim] = []
@@ -67,10 +67,12 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     let axis = simd_normalize(pose.chest - pose.hip)
     let dorsal = simd_normalize(V3(-axis.z, 0, axis.x) + V3(0, 0, 0.001))
     let hr = pose.hipR * s.chub, cr = pose.chestR * s.chub
+    let lynx = s.animal == .cat && s.pattern == .lynx, jacket = s.accessory == .jacket
     add(pose.hip, hr, pose.chest, cr, .body, k: 0, up: dorsal)
 
     // Head frame
-    let cyaw = cos(pose.headYaw), syaw = sin(pose.headYaw), cp = cos(pose.headPitch), sp = sin(pose.headPitch), cr2 = cos(pose.headRoll), sr = sin(pose.headRoll)
+    let roll = pose.headRoll - (lynx ? 0.07 : 0)
+    let cyaw = cos(pose.headYaw), syaw = sin(pose.headYaw), cp = cos(pose.headPitch), sp = sin(pose.headPitch), cr2 = cos(roll), sr = sin(roll)
     let F = V3(cyaw * cp, syaw * cp, sp), L0 = V3(-syaw, cyaw, 0), U0 = simd_cross(F, L0)
     let L = L0 * cr2 + U0 * sr, U = U0 * cr2 - L0 * sr
     let hs = s.head * 1.1
@@ -99,9 +101,14 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         default:
             // Two bones, wide in the middle, for a leaf shape instead of a spike.
             let tall = (24 - 6 * back) * e * (1 - pose.tuck * 0.55)
-            let mid = H(-2.5 - 4 * back, side * (11 + 2 * back), 9 + tall * 0.5), tip = H(-4 - 11 * back, side * (13 + 6 * back), 9 + tall)
+            let spread: Float = lynx ? 6.5 : 0
+            let mid = H(-2.5 - 4 * back, side * (11 + spread * 0.5 + 2 * back), 9 + tall * 0.5), tip = H(-4 - 11 * back, side * (13 + spread + 6 * back), 9 + tall)
             add(H(-2, side * 9, 7), 10.5, mid, 6.9, .ear, k: 6, up: F, t0: 0, t1: 0.5, side: side)
             add(mid, 6.9, tip, 1.5 + pose.tuck * 3, .ear, k: 5, up: F, t0: 0.5, t1: 1, side: side)
+            if lynx {  // The two little cheek tufts turn and tilt with the head.
+                add(H(1, side * 11, -1), 7 * hs, H(0, side * 21, -4), 0.5, .head, k: 2, up: U)
+                add(H(1, side * 11, -5), 6 * hs, H(0, side * 19.5, -9), 0.5, .head, k: 2, up: U)
+            }
         }
     }
 
@@ -110,12 +117,14 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         let bend: Float = front ? -2 : 4
         let knee = simd_mix(root, paw, V3(repeating: 0.52)) + V3(bend, 0, 0)
         let foot = paw + V3(3.2, 0, 0)
-        add(root, front ? 8 : 9.4, knee, 6.7, front ? .foreleg : .hindleg, k: 6, t1: 0.5)
-        add(knee, 6.7, paw, 6, front ? .forelow : .hindlow, k: 4, t0: 0.5)
+        let pad: Float = front && jacket ? 1.2 : 0
+        add(root, front ? 8 + pad : 9.4, knee, 6.7 + pad, front ? .foreleg : .hindleg, k: 6, t1: 0.5)
+        add(knee, 6.7 + pad, paw, 6, front ? .forelow : .hindlow, k: 4, t0: 0.5)
         add(paw, 6.2, foot, 6, .paw, k: 2)
         out.bones.append([flat(root), flat(knee), flat(paw), flat(foot)])
     }
-    leg(pose.chest + V3(0, 6, -3), pose.fl, front: true); leg(pose.chest + V3(0, -6, -3), pose.fr, front: true)
+    let shoulder: Float = jacket ? 10 : 6
+    leg(pose.chest + V3(0, shoulder, -3), pose.fl, front: true); leg(pose.chest + V3(0, -shoulder, -3), pose.fr, front: true)
     leg(pose.hip + V3(-1, 7, -3), pose.hl, front: false); leg(pose.hip + V3(-1, -7, -3), pose.hr, front: false)
 
     // Tail
@@ -147,16 +156,25 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     // Accessories
     switch s.accessory {
     case .none: break
-    case .collar, .bow:
-        let n = simd_mix(pose.chest, pose.head, V3(repeating: 0.42)), f = simd_normalize(pose.head - pose.chest)
+    case .collar, .bow, .jacket:
+        let n = simd_mix(pose.chest, pose.head, V3(repeating: jacket ? 0.30 : 0.42)), f = simd_normalize(pose.head - pose.chest)
         let fw = simd_normalize(V3(f.z, 0, -f.x) + V3(0.001, 0, 0)), r = 12.6 * max(s.chub, hs)
+        let band: Float = jacket ? 3.8 : 2.6
         var prev = n + fw * r * 0.9
         for i in 1...10 {
             let a = Float(i) / 10 * 2 * .pi, q = n + (fw * cos(a) * 0.9 + V3(0, 1, 0) * sin(a)) * r
-            add(prev, 2.6, q, 2.6, .acc, k: 0); prev = q
+            add(prev, band, q, band, .acc, k: 0); prev = q
         }
         let c = n + fw * (r + 2.5) - f * 1
-        if s.accessory == .collar { add(c - f * 2.5, 4, c - f * 3, 4, .white, k: 0) }
+        if jacket {
+            // Front panel between the sleeves. The snaps sit on its surface, below the collar.
+            let top = n + fw * (r * 0.9 + band), drop = min(14, max(3, pose.chest.z - 10))
+            let bottom = pose.chest + V3(cr - 3, 0, -drop)
+            add(top - V3(11, 0, 3), 11.5, bottom - V3(8, 0, 0), 8.5, .neck, k: 3, up: V3(0, 1, 0), side: 1)
+            for snap in [top + f, simd_mix(top, bottom, V3(repeating: 0.5)) + V3(1.5, 0, 0), bottom] {
+                add(snap, 1.9, snap, 1.9, .button, k: 0)
+            }
+        } else if s.accessory == .collar { add(c - f * 2.5, 4, c - f * 3, 4, .white, k: 0) }
         else {
             for y in [Float(1), -1] { add(c + V3(0, y * 1, 0), 1.6, c + V3(0, y * 8.5, 0) + f * 0.5, 5, .acc, k: 0) }
             add(c + fw * 2, 2.6, c + fw * 2, 2.5, .white, k: 0)
@@ -195,7 +213,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     out.u.line = SIMD4(lum < 0.25 ? l3 + (V3(repeating: 1) - l3) * 0.26 : l3 * 0.72, 1)
     out.u.p1 = SIMD4(Float(s.pattern.rawValue), 3.4 * s.outlineWidth, eyes.rawValue, pose.eyeOpen)
     out.u.p2 = SIMD4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize)
-    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), 0)
+    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), jacket ? 1 : 0)
     out.u.view.z = Float(out.prims.count); out.u.view.w = time
     out.head = V2(hc.x, hc.y)
     let e1 = flat(H(-4, 13, 38)), e2 = flat(H(-4, -13, 38))

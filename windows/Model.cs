@@ -21,7 +21,7 @@ static class Store
 
 sealed class Settings
 {
-    public string selected = "midnight", language = "", look = "yarn", toy = "yarn";       // no language follows the computer
+    public string selected = "songsong", language = "", look = "yarn", toy = "yarn";       // no language follows the computer
     public bool enabled = true, hidePointer = true, showDot = true, hideTyping = true, naps = true, sounds = true;
     public double size = 72, opacity = 1, soundVolume = 0.5;
 }
@@ -48,6 +48,7 @@ sealed class Model
         Lang.Use(set.language); Red = set.look != "parts";
         try { if (File.Exists(l)) custom.AddRange(js.Deserialize<List<Dictionary<string, object>>>(File.ReadAllText(l)).Select(Style.FromJson)); }
         catch (Exception e) when (!(e is OutOfMemoryException)) { custom.Clear(); try { File.Copy(l, Path.Combine(Store.Folder, "styles-unreadable-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".json")); } catch (IOException) { } }
+        if (!custom.Concat(Style.Builtins).Any(x => x.id == set.selected)) set.selected = Style.Builtins[0].id;
         now = Find();
     }
     Style Find() => custom.Concat(Style.Builtins).FirstOrDefault(x => x.id == set.selected) ?? Style.Builtins[0];
@@ -74,7 +75,7 @@ sealed class Model
         return (a + b) != "" && n.StartsWith(a, StringComparison.Ordinal) && n.EndsWith(b, StringComparison.Ordinal) && n.Length > a.Length + b.Length ? n : Lang.L("edit.copyName", "name", n);
     }
     public void Speak(string id) { set.language = id; Lang.Use(id); SaveSoon(); Spoke?.Invoke(); }
-    public void Remove(Style s) { custom.RemoveAll(x => x.id == s.id); if (set.selected == s.id) set.selected = "midnight"; Touch(); }
+    public void Remove(Style s) { custom.RemoveAll(x => x.id == s.id); if (set.selected == s.id) set.selected = Style.Builtins[0].id; Touch(); }
     public void UsePicture(string file) { string n = NewId() + Path.GetExtension(file); File.Copy(file, Path.Combine(Store.Folder, n)); Edit(s => { s.animal = Animal.picture; s.imageFile = n; }); }
 
     public void Toggle(bool on) { if (set.enabled == on) return; set.enabled = on; SaveSoon(); Toggled?.Invoke(); }

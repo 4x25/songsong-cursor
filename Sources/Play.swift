@@ -1,5 +1,8 @@
 import SwiftUI
 
+// Use the property wrapper on SDKs where the command line tools omit the @State macro plug-in.
+typealias ViewState<Value> = SwiftUI.State<Value>
+
 /// How the settings look and move. Yarn is what everybody starts with.
 enum Look: String, CaseIterable, Identifiable {
     case yarn, parts
@@ -94,9 +97,9 @@ struct Ball: View {
 /// A ball of yarn that rolls along and leaves a strand behind, which wobbles for a moment.
 private struct Rope: View {
     let f: CGFloat
-    @State private var from = Date.distantPast
-    @State private var push = 0.0
-    @State private var live = false
+    @ViewState private var from = Date.distantPast
+    @ViewState private var push = 0.0
+    @ViewState private var live = false
     @Environment(\.accessibilityReduceMotion) private var calm
     var body: some View {
         TimelineView(.animation(paused: !live)) { now in
@@ -125,7 +128,7 @@ struct PlaySlider: View {
     let label: String, part: Bit, look: Look, style: Style, range: ClosedRange<Double>
     @Binding var value: Double
     var done: (() -> Void)?
-    @State private var grab: CGFloat?
+    @ViewState private var grab: CGFloat?
     @FocusState private var focused: Bool
     private var f: CGFloat { CGFloat(max(0, min(1, (value - range.lowerBound) / (range.upperBound - range.lowerBound)))) }
     private func put(_ x: CGFloat) { value = range.lowerBound + Double(max(0, min(1, x))) * (range.upperBound - range.lowerBound) }
@@ -280,7 +283,7 @@ struct CatMenu: View {
     var yarnOut: Bool, throwYarn: () -> Void, customize: () -> Void, quit: () -> Void
     static let edge: CGFloat = 18                                  // room for the shadow
     var body: some View {
-        let s = model.current, look = model.look, pic = s.animal == .picture, fur = pic ? "F3CB57" : (s.pattern.rawValue >= 6 ? s.fur2 : s.fur), dark = NSColor(hex: fur).luma < 0.55
+        let s = model.current, look = model.look, pic = s.animal == .picture, fur = pic ? "F3CB57" : (s.pattern.isSuit ? s.fur2 : s.fur), dark = NSColor(hex: fur).luma < 0.55
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 5) {

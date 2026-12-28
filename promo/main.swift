@@ -42,16 +42,14 @@ func file(_ c: CGContext, _ p: CGPoint, _ on: Bool) {
 }
 
 if CommandLine.arguments[1] == "poster" || CommandLine.arguments[1] == "moves" {
-    let moves = CommandLine.arguments[1] == "moves", W = 2400, H = 1350, c = context(W, H)
+    let moves = CommandLine.arguments[1] == "moves", W = 2400, H = 1350, c = context(W, H), s = style("songsong")
     c.setFillColor(paper.cgColor); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
     text(c, moves ? "It reacts to what you do" : "Your cursor, but alive", 1200, 1230, 96)
     let m: [(Act, Float, String, Float)] = [(.walk, 0.3, "Move", -2.3), (.leftPaw, 0.13, "Click", -2.3), (.rightPaw, 0.04, "Right click", -2.3), (.drag, 0.2, "Drag", -2.3), (.roll, 1.05, "Scroll", -2.2), (.purr, 0.35, "Shake gently", -2.5), (.meow, 0.4, "Volume", -2.3), (.fall, 1.4, "Shake hard", -2.75), (.loading, 0.9, "Open an app", -2.2), (.sleep, 3.3, "Leave it alone", -2.2)]
-    let cols = moves ? 5 : 6
-    for i in 0..<(moves ? 10 : 12) {
-        let a = Animator(), x = 2400 / CGFloat(cols) * (CGFloat(i % cols) + 0.5), y: CGFloat = i < cols ? 720 : 190
-        if moves { a.heading = m[i].3; a.gait = 1.6; a.play(m[i].0); a.seek(m[i].1) } else { a.heading = i % 2 == 0 ? -2.2 : -0.95; a.gait = 1.6; a.play([.idle, .walk, .sit][i % 3]); a.seek(0.3 + Float(i % 4) * 0.1) }
-        let s = moves ? style("midnight") : Style.builtins[i]
-        character(c, a, s, CGPoint(x: x, y: y), moves ? 3 : 3.1); text(c, moves ? m[i].2 : s.name, x, y - 95, 38, .bold)
+    for i in 0..<m.count {
+        let a = Animator(), x = 2400 / CGFloat(5) * (CGFloat(i % 5) + 0.5), y: CGFloat = i < 5 ? 720 : 190
+        a.heading = m[i].3; a.gait = 1.6; a.play(m[i].0); a.seek(m[i].1)
+        character(c, a, s, CGPoint(x: x, y: y), 3); text(c, m[i].2, x, y - 95, 38, .bold)
     }
     Still.png(c.makeImage()!, CommandLine.arguments[2]); exit(0)
 }
@@ -62,13 +60,13 @@ let from = CommandLine.arguments.count > 4 ? Double(CommandLine.arguments[4])! :
 let shorts = ProcessInfo.processInfo.environment["SHORTS"] != nil
 let stageY = CGFloat(H - 1080) / 2 + (shorts ? 110 : 0), tall = H > W
 let shots = (1...4).compactMap { NSImage(contentsOfFile: "\(CommandLine.arguments[3])/ui\($0).png")?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
-let icon = Still.appIcon(style("midnight"), px: 512)!
+let icon = Still.appIcon(style("songsong"), px: 512)!
 
 // time, x, y on a 1080 square, y up
 let path: [(Double, CGFloat, CGFloat)] = [(0, 330, 430), (0.35, 330, 430), (1.2, 800, 470), (1.7, 800, 470), (2.4, 420, 560), (3.2, 420, 560), (3.8, 285, 350), (4.7, 285, 350), (5.7, 760, 430), (6.1, 760, 430), (6.6, 520, 330), (8.3, 520, 330), (8.7, 500, 285), (17.6, 500, 285)]
-let looks: [(Double, String, Act)] = [(0, "midnight", .idle), (21, "midnight", .walk), (21.7, "marmalade", .run), (22.2, "tuxedo", .walk), (22.7, "calico", .run), (23.2, "siamese", .walk), (23.7, "bear", .walk), (24.2, "puppy", .run), (24.7, "bunny", .run), (25.35, "bunny", .meow), (26.0, "fox", .run), (26.65, "fox", .meow)]
+let looks: [(Double, String, Act)] = [(0, "songsong", .idle), (21, "songsong", .walk), (21.7, "songsong", .run), (22.2, "songsong", .walk), (22.7, "songsong", .sit), (23.2, "songsong", .walk), (23.7, "songsong", .meow), (24.2, "songsong", .run), (24.7, "songsong", .sit), (25.35, "songsong", .meow), (26.0, "songsong", .run), (26.65, "songsong", .meow)]
 let model = Animator(); var lookNow = 0
-let captions: [(Double, Double, String)] = [(-1, 3.1, "My cursor is a cat now"), (3.3, 4.6, "Click. It taps."), (4.7, 6.1, "Drag. It pulls."), (6.3, 8.2, "Scroll. It rolls."), (8.5, 10.2, "Turn up the volume."), (10.4, 13.6, "Pet it. It purrs."), (13.8, 15.1, "Shake it too hard…"), (15.2, 17.4, "…and it gets dizzy."), (17.7, 20.9, "Leave it alone. It naps."), (21.1, 27.2, "Not a cat person?"), (27.4, 29.9, "12 characters inside"), (30.1, 33.2, "Or make your own")]
+let captions: [(Double, Double, String)] = [(-1, 3.1, "My cursor is a cat now"), (3.3, 4.6, "Click. It taps."), (4.7, 6.1, "Drag. It pulls."), (6.3, 8.2, "Scroll. It rolls."), (8.5, 10.2, "Turn up the volume."), (10.4, 13.6, "Pet it. It purrs."), (13.8, 15.1, "Shake it too hard…"), (15.2, 17.4, "…and it gets dizzy."), (17.7, 20.9, "Leave it alone. It naps."), (21.1, 27.2, "Say hello to Songsong"), (27.4, 29.9, "Songsong in every mood"), (30.1, 33.2, "Or make your own")]
 let clicks = [4.1, 4.75], volumes = [8.9, 9.7]
 
 func ease(_ x: Double) -> CGFloat { let t = min(max(x, 0), 1); return CGFloat(t * t * (3 - 2 * t)) }
@@ -100,7 +98,7 @@ for n in 0..<Int(to * fps) {
     if t >= 4.75, t < 5.8 { filePos = CGPoint(x: m.p.x, y: m.p.y - 20) }
     if t > 27 { for a in crew { a.step(Float(1 / fps)) } }
     if t >= 21, let i = looks.lastIndex(where: { t >= $0.0 }) {
-        if i != lookNow { lookNow = i; model.heading = looks[i].1 == "fox" || i % 2 == 0 ? -0.95 : -2.2; model.gait = looks[i].2 == .run ? 2.5 : 1.7; model.play(looks[i].2, restart: true) }
+        if i != lookNow { lookNow = i; model.heading = i % 2 == 0 ? -0.95 : -2.2; model.gait = looks[i].2 == .run ? 2.5 : 1.7; model.play(looks[i].2, restart: true) }
         model.step(Float(1 / fps))
     }
     guard t >= from else { continue }
@@ -142,7 +140,7 @@ for n in 0..<Int(to * fps) {
         for i in 0..<12 {
             let k = ease((t - 27.4 - Double(i) * 0.05) / 0.3); guard k > 0.02 else { continue }
             let spot = shorts ? CGPoint(x: 175 + CGFloat(i % 3) * 290, y: 745 - CGFloat(i / 3) * 240) : CGPoint(x: 135 + CGFloat(i % 4) * 270, y: 620 - CGFloat(i / 4) * 255)
-            character(c, crew[i], Style.builtins[i], spot, (shorts ? 1.85 : 1.75) * k)
+            character(c, crew[i], style("songsong"), spot, (shorts ? 1.85 : 1.75) * k)
         }
     } else if t < 33.3 {
         let i = min(shots.count - 1, Int((t - 30) / 0.82)), k = ease((t - 30) / 0.4), g = shots[i]

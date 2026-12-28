@@ -1,14 +1,10 @@
 # Cat Cursor
 
-Your mouse pointer, replaced by a little cat that runs after your mouse. Or a fox. Or a bunny.
-
-![Characters running and talking](docs/demo.gif)
+Your mouse pointer, replaced by Songsong, a little cat that runs after your mouse.
 
 **[Download for Mac](https://github.com/brocketdesign/cat-cursor/releases/latest/download/Cat-Cursor.zip)** · macOS 14 or later, Apple Silicon and Intel
 
 **[Download for Windows](https://github.com/brocketdesign/cat-cursor/releases/latest/download/Cat-Cursor-Windows.zip)** · Windows 10 or 11, new and a little less tested
-
-[Watch the video](https://github.com/brocketdesign/cat-cursor/releases/latest/download/cat-cursor-square.mp4)
 
 ## Install on a Mac
 
@@ -41,17 +37,11 @@ It also has a ball of yarn you can throw around the screen (in the same menu).
 
 Leave the mouse alone for a few seconds and your cat starts to play. Pick its toy in the **Cursor** tab: a ball of yarn, a wind-up mouse, a feather, a plush fish, a surprise, or nothing.
 
-## 12 characters
+## Songsong
 
-![The built-in characters](docs/characters.png)
+![Songsong sitting, running and playing with yarn](docs/songsong.png)
 
-## 6 superheroes (Mac only for now)
-
-![Voltpaw, Emberfox, Frostbun, Bouldor, Duskclaw and Novahound](docs/heroes.png)
-
-Move fast or click to see their powers: lightning, fire, ice, earthquakes, shadow smoke and stars. They're at the end of the **Styles** row. You can also give a cape, a hero suit or a power to your own characters.
-
-[Watch them in action](https://www.youtube.com/shorts/15-0VEQwVsY)
+Songsong comes with a **Lynx tabby** coat and a **Varsity jacket**. You can change the coat, face, shape, outfit and jacket colour in the **Style** tab. Your first edit makes a copy, so you can always go back to the original.
 
 ## Your language
 
@@ -79,8 +69,8 @@ The settings come in two designs, red yarn and golden cat parts. Switch between 
 | `Rig.swift` | The bones |
 | `Renderer.swift` | The GPU drawing |
 | `Follower.swift` | Reactions to the mouse |
-| `Style.swift` | The built-in characters |
-| `Powers.swift` | The superheroes' powers |
+| `Style.swift` | Songsong, the built-in character |
+| `Powers.swift` | The optional powers |
 | `Toys.swift` | The toys, and how they are played with |
 | `Play.swift` | The two designs of the settings, and the Mac menu |
 | `Lang.swift` | Languages, with one file each in `Languages/` |

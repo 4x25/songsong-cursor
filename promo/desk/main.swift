@@ -42,7 +42,7 @@ func pointer(_ t: Double) -> CGPoint {
 let shotsZ: [(Double, CGFloat, CGFloat, CGFloat)] = [(0, 1.74, 40, 0), (1.6, 2.1, 60, -20), (5.0, 2.1, 60, 0), (5.8, 2.0, 30, 70), (6.3, 2.4, 60, 90), (7.6, 2.4, 60, 90), (8.5, 2.15, 0, 140), (9.6, 2.15, 0, 140), (10.4, 1.9, 60, 30), (12.6, 2.3, 40, 30), (13.6, 2.05, 100, 0), (15.6, 2.05, 100, 0), (16.6, 2.7, 60, 0), (17.8, 2.7, 60, 0), (21.5, 3.1, 30, 0), (30, 3.2, 30, 0)]
 let captions: [(Double, Double, String)] = [(0.3, 2.3, "There's a cat living on my desktop"), (2.6, 4.9, "It reads with me"), (6.0, 7.7, "It does the budget"), (8.3, 9.8, "It declines meetings"), (10.7, 12.6, "It takes out the trash"), (13.6, 15.7, "It has opinions about volume"), (16.0, 18.0, "And when the day is done…")]
 
-let cat = Style.builtins.first { $0.id == "marmalade" }!
+let cat = Style.builtins.first { $0.id == "songsong" }!
 let f = Follower(); f.size = 1.12; f.jump(to: CGPoint(x: 60, y: DH - 1030))
 var zoom: CGFloat = 1.74, cam = CGPoint(x: 330, y: 560), camV = CGPoint.zero, last = -1.0, scrolled: CGFloat = 0, speed: CGFloat = 0, napped = false, filePos = CGPoint(x: 1313, y: 770), noteV = CGPoint.zero, notePos = CGPoint(x: 1535, y: 44), noteTilt: CGFloat = 0
 
