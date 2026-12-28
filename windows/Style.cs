@@ -6,7 +6,7 @@ using System.Reflection;
 
 // Member names match the Mac app's styles.json, so styles can be shared between the two.
 enum Animal { cat, fox, bunny, bear, dog, picture }
-enum Pattern { solid, tabby, tuxedo, patches, points, spots, suit = 6, hood = 7, lynx = 8 } // 6 and 7 are suit patterns
+enum Pattern { solid, tabby, tuxedo, patches, points, spots, suit = 6, hood = 7, lynx = 8, blueAby = 9 } // 6 and 7 are suit patterns
 enum Accessory { none, collar, bow, santa, cape, jacket }
 
 /// Everything that makes one character look different from another. Colours are "RRGGBB".
@@ -16,6 +16,7 @@ sealed class Style
     public Animal animal = Animal.cat;
     public Pattern pattern = Pattern.lynx;
     public string fur = "D39F6C", fur2 = "79583C", eye = "C2AA54", pupil = "2B2016";
+    public string alternateFur, alternateFur2;
     public float pupilSize = 0.64f, eyeSize = 1;
     public string outline = "FFF3DE";
     public float outlineWidth = 0.72f;
@@ -28,7 +29,7 @@ sealed class Style
     public string word = "MEOW!", emoji = "\U0001F438", imageFile = null;
 
     public static string[] AnimalLabels => Enum.GetNames(typeof(Animal)).Select(n => Lang.L("animal." + n)).ToArray();
-    public static readonly Pattern[] Patterns = { Pattern.solid, Pattern.tabby, Pattern.tuxedo, Pattern.patches, Pattern.points, Pattern.spots, Pattern.lynx };
+    public static readonly Pattern[] Patterns = { Pattern.solid, Pattern.tabby, Pattern.tuxedo, Pattern.patches, Pattern.points, Pattern.spots, Pattern.lynx, Pattern.blueAby };
     public static string[] PatternLabels => Patterns.Select(n => Lang.L("pattern." + n)).ToArray();
     public static readonly Accessory[] Accessories = { Accessory.none, Accessory.collar, Accessory.bow, Accessory.santa, Accessory.jacket };
     public static string[] AccessoryLabels => Accessories.Select(n => Lang.L("wear." + n)).ToArray();
@@ -43,6 +44,17 @@ sealed class Style
     static readonly Dictionary<string, string> Words = new Dictionary<string, string> { ["MEOW!"] = "meow", ["YIP!"] = "yip", ["SQUEAK!"] = "squeak", ["ROAR!"] = "roar", ["WOOF!"] = "woof", ["HEY!"] = "hey", ["RIBBIT!"] = "ribbit", ["ZAP!"] = "zap", ["FWOOSH!"] = "fwoosh", ["BRRR!"] = "brrr", ["BOOM!"] = "boom", ["POOF!"] = "poof", ["TA-DA!"] = "tada" };
     public bool IsBuiltin => Builtins.Any(b => b.id == id);
     public Style Copy() => (Style)MemberwiseClone();
+
+    /// 蓝色阿比单独记住一组毛色，来回切换时保留两边的自定义配色。
+    public void SelectPattern(Pattern next)
+    {
+        if ((pattern == Pattern.blueAby) != (next == Pattern.blueAby))
+        {
+            (fur, alternateFur) = (alternateFur ?? "A78161", fur);
+            (fur2, alternateFur2) = (alternateFur2 ?? "4C525D", fur2);
+        }
+        pattern = next;
+    }
 
     static readonly FieldInfo[] Fields = typeof(Style).GetFields(BindingFlags.Public | BindingFlags.Instance);
     /// Every setting in one string: used to compare styles and to name cached pictures.
@@ -78,10 +90,11 @@ sealed class Style
     public static Style Surprise()
     {
         var s = new Style { name = Pick(Lang.L("surprise.names").Split(',', '，', '、').Select(x => x.Trim()).Where(x => x != "").DefaultIfEmpty("Biscuit").ToArray()), animal = Pick(Animal.cat, Animal.cat, Animal.cat, Animal.fox, Animal.bunny, Animal.bear, Animal.dog) };
-        s.word = Word(s.animal); s.pattern = Pick(Patterns);
+        s.word = Word(s.animal);
         double h = In(0, 1); bool dark = R.Next(2) == 0;
         s.fur = Hsb(h, In(0.15, 0.7), dark ? In(0.1, 0.35) : In(0.75, 1));
         s.fur2 = Hsb(h + In(-0.08, 0.08), In(0.2, 0.7), dark ? In(0.6, 1) : In(0.3, 0.6));
+        s.SelectPattern(Pick(Patterns));
         s.eye = Hsb(h + 0.5, 0.65, 0.95); s.pupil = "101010"; s.pupilSize = (float)In(0.6, 0.85);
         s.inner = Hsb(0.98, 0.3, 0.92); s.nose = R.Next(2) == 0; s.accent = s.eye;
         s.accessory = Pick(Accessories); s.accessoryColor = Hsb(h + 0.35, 0.75, 0.85);

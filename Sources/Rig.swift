@@ -67,7 +67,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     let axis = simd_normalize(pose.chest - pose.hip)
     let dorsal = simd_normalize(V3(-axis.z, 0, axis.x) + V3(0, 0, 0.001))
     let hr = pose.hipR * s.chub, cr = pose.chestR * s.chub
-    let lynx = s.animal == .cat && s.pattern == .lynx, jacket = s.accessory == .jacket
+    let lynx = s.animal == .cat && (s.pattern == .lynx || s.pattern == .blueAby), jacket = s.accessory == .jacket
     add(pose.hip, hr, pose.chest, cr, .body, k: 0, up: dorsal)
 
     // Head frame
@@ -99,15 +99,19 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
             add(H(-2, side * 13, 12), 6, H(-3 - 6 * back, side * 20, 6), 7.5 * e, .ear, k: 3, up: F, t1: 0.5, side: side)
             add(H(-3 - 6 * back, side * 20, 6), 7.5 * e, H(-2 - 12 * back, side * 21, 6 - 15 * e), 6 * e, .ear, k: 2, up: F, t0: 0.5, side: side)
         default:
-            // Two bones, wide in the middle, for a leaf shape instead of a spike.
             let tall = (24 - 6 * back) * e * (1 - pose.tuck * 0.55)
-            let spread: Float = lynx ? 6.5 : 0
-            let mid = H(-2.5 - 4 * back, side * (11 + spread * 0.5 + 2 * back), 9 + tall * 0.5), tip = H(-4 - 11 * back, side * (13 + spread + 6 * back), 9 + tall)
-            add(H(-2, side * 9, 7), 10.5, mid, 6.9, .ear, k: 6, up: F, t0: 0, t1: 0.5, side: side)
-            add(mid, 6.9, tip, 1.5 + pose.tuck * 3, .ear, k: 5, up: F, t0: 0.5, t1: 1, side: side)
-            if lynx {  // The two little cheek tufts turn and tilt with the head.
-                add(H(1, side * 11, -1), 7 * hs, H(0, side * 21, -4), 0.5, .head, k: 2, up: U)
-                add(H(1, side * 11, -5), 6 * hs, H(0, side * 19.5, -9), 0.5, .head, k: 2, up: U)
+            let spread: Float = lynx ? 8 : 0
+            let root = H(-2, side * 9, 7), tip = H(-4 - 11 * back, side * (13 + spread + 6 * back), 9 + tall)
+            if lynx {
+                // The shader draws one continuous arc from the root to the tip.
+                add(root, 10.5, tip, 1.8 + pose.tuck * 3, .ear, k: 6, up: F, side: side)
+                // The two little cheek tufts turn and tilt with the head.
+                add(H(1, side * 11, -1), 7 * hs, H(0, side * 21.8, -4), 0.5, .head, k: 2, up: U)
+                add(H(1, side * 11, -5), 6 * hs, H(0, side * 20.3, -9), 0.5, .head, k: 2, up: U)
+            } else {
+                let mid = H(-2.5 - 4 * back, side * (11 + 2 * back), 9 + tall * 0.5)
+                add(root, 10.5, mid, 6.9, .ear, k: 6, up: F, t0: 0, t1: 0.5, side: side)
+                add(mid, 6.9, tip, 1.5 + pose.tuck * 3, .ear, k: 5, up: F, t0: 0.5, t1: 1, side: side)
             }
         }
     }
@@ -207,9 +211,16 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     let furC = NSColorCache.rgba(s.fur), lum = simd_dot(V3(furC.x, furC.y, furC.z), V3(0.3, 0.59, 0.11))
     out.u.headC = SIMD4(hc, R)
     out.u.headF = SIMD4(viewDir(F), 0); out.u.headL = SIMD4(viewDir(L), 0); out.u.headU = SIMD4(viewDir(U), 0)
-    out.u.fur = furC; out.u.fur2 = NSColorCache.rgba(s.fur2); out.u.eye = NSColorCache.rgba(s.eye); out.u.pupil = NSColorCache.rgba(s.pupil)
-    out.u.outline = NSColorCache.rgba(s.outline); out.u.inner = NSColorCache.rgba(s.inner); out.u.acc = NSColorCache.rgba(s.accessoryColor)
     let l3 = V3(furC.x, furC.y, furC.z)
+    let secondary = NSColorCache.rgba(s.fur2)
+    out.u.fur = furC; out.u.fur2 = secondary
+    if s.pattern == .blueAby {
+        // 毛尖和描边用加深的底色，只混入 10% 蓝灰色。
+        let slate = V3(secondary.x, secondary.y, secondary.z)
+        out.u.fur2 = SIMD4(simd_mix(l3 * 0.65, slate, V3(repeating: 0.10)), 1)
+    }
+    out.u.eye = NSColorCache.rgba(s.eye); out.u.pupil = NSColorCache.rgba(s.pupil)
+    out.u.outline = NSColorCache.rgba(s.outline); out.u.inner = NSColorCache.rgba(s.inner); out.u.acc = NSColorCache.rgba(s.accessoryColor)
     out.u.line = SIMD4(lum < 0.25 ? l3 + (V3(repeating: 1) - l3) * 0.26 : l3 * 0.72, 1)
     out.u.p1 = SIMD4(Float(s.pattern.rawValue), 3.4 * s.outlineWidth, eyes.rawValue, pose.eyeOpen)
     out.u.p2 = SIMD4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize)

@@ -82,7 +82,7 @@ sealed class Rig
         var axis = (pose.chest - pose.hip).Unit;
         var dorsal = (new V3(-axis.z, 0, axis.x) + new V3(0, 0, 0.001f)).Unit;
         float hr = pose.hipR * s.chub, cr = pose.chestR * s.chub;
-        bool lynx = s.animal == Animal.cat && s.pattern == Pattern.lynx, jacket = s.accessory == Accessory.jacket;
+        bool lynx = s.animal == Animal.cat && (s.pattern == Pattern.lynx || s.pattern == Pattern.blueAby), jacket = s.accessory == Accessory.jacket;
         Add(pose.hip, hr, pose.chest, cr, Part.body, 0, dorsal);
 
         // Head frame
@@ -116,16 +116,22 @@ sealed class Rig
                 Add(H(-3 - 6 * back, side * 20, 6), 7.5f * e, H(-2 - 12 * back, side * 21, 6 - 15 * e), 6 * e, Part.ear, 2, F, t0: 0.5f, side: side);
             }
             else
-            {   // Two bones, wide in the middle, for a leaf shape instead of a spike.
+            {
                 float tall = (24 - 6 * back) * e * (1 - pose.tuck * 0.55f);
-                float spread = lynx ? 6.5f : 0;
-                V3 mid = H(-2.5f - 4 * back, side * (11 + spread * 0.5f + 2 * back), 9 + tall * 0.5f), tip = H(-4 - 11 * back, side * (13 + spread + 6 * back), 9 + tall);
-                Add(H(-2, side * 9, 7), 10.5f, mid, 6.9f, Part.ear, 6, F, 0, 0.5f, side);
-                Add(mid, 6.9f, tip, 1.5f + pose.tuck * 3, Part.ear, 5, F, 0.5f, 1, side);
+                float spread = lynx ? 8f : 0;
+                V3 root = H(-2, side * 9, 7), tip = H(-4 - 11 * back, side * (13 + spread + 6 * back), 9 + tall);
                 if (lynx)
                 {
-                    Add(H(1, side * 11, -1), 7 * hs, H(0, side * 21, -4), 0.5f, Part.head, 2, U);
-                    Add(H(1, side * 11, -5), 6 * hs, H(0, side * 19.5f, -9), 0.5f, Part.head, 2, U);
+                    // The shader draws one continuous arc from the root to the tip.
+                    Add(root, 10.5f, tip, 1.8f + pose.tuck * 3, Part.ear, 6, F, side: side);
+                    Add(H(1, side * 11, -1), 7 * hs, H(0, side * 21.8f, -4), 0.5f, Part.head, 2, U);
+                    Add(H(1, side * 11, -5), 6 * hs, H(0, side * 20.3f, -9), 0.5f, Part.head, 2, U);
+                }
+                else
+                {
+                    V3 mid = H(-2.5f - 4 * back, side * (11 + 2 * back), 9 + tall * 0.5f);
+                    Add(root, 10.5f, mid, 6.9f, Part.ear, 6, F, 0, 0.5f, side);
+                    Add(mid, 6.9f, tip, 1.5f + pose.tuck * 3, Part.ear, 5, F, 0.5f, 1, side);
                 }
             }
         }
@@ -195,7 +201,16 @@ sealed class Rig
         var hc = Proj(World(H(1.2f, 0, 0))); var fur = Style.Vec(s.fur); float lum = fur.x * 0.3f + fur.y * 0.59f + fur.z * 0.11f;
         float Line(float x) => lum < 0.25f ? x + (1 - x) * 0.26f : x * 0.72f;
         o.u.headC = new V4(hc, R); o.u.headF = new V4(ViewDir(F), 0); o.u.headL = new V4(ViewDir(L), 0); o.u.headU = new V4(ViewDir(U), 0);
-        o.u.fur = fur; o.u.fur2 = Style.Vec(s.fur2); o.u.eye = Style.Vec(s.eye); o.u.pupil = Style.Vec(s.pupil);
+        var secondary = Style.Vec(s.fur2);
+        o.u.fur = fur; o.u.fur2 = secondary;
+        if (s.pattern == Pattern.blueAby)
+        {
+            // 毛尖和描边用加深的底色，只混入 10% 蓝灰色。
+            var darkFur = new V3(fur.x, fur.y, fur.z) * 0.65f;
+            var slate = new V3(secondary.x, secondary.y, secondary.z);
+            o.u.fur2 = new V4(V3.Mix(darkFur, slate, 0.10f), 1);
+        }
+        o.u.eye = Style.Vec(s.eye); o.u.pupil = Style.Vec(s.pupil);
         o.u.outline = Style.Vec(s.outline); o.u.inner = Style.Vec(s.inner); o.u.acc = Style.Vec(s.accessoryColor);
         o.u.line = new V4(Line(fur.x), Line(fur.y), Line(fur.z), 1);
         o.u.p1 = new V4((int)s.pattern, 3.4f * s.outlineWidth, (int)eyes, pose.eyeOpen);

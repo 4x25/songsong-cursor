@@ -18,7 +18,7 @@ enum Animal: String, Codable, CaseIterable, Identifiable {
 }
 
 enum Pattern: Int, Codable, CaseIterable, Identifiable {
-    case solid, tabby, tuxedo, patches, points, spots, suit, hood, lynx
+    case solid, tabby, tuxedo, patches, points, spots, suit, hood, lynx, blueAby
     var id: Int { rawValue }
     var label: String { L("pattern.\(self)") }
     var isSuit: Bool { self == .suit || self == .hood }
@@ -38,6 +38,7 @@ struct Style: Codable, Identifiable, Equatable {
     var pattern = Pattern.lynx
     var fur = "D39F6C"
     var fur2 = "79583C"
+    var alternateFur: String?, alternateFur2: String?
     var eye = "C2AA54"
     var pupil = "2B2016"
     var pupilSize: Float = 0.64
@@ -69,6 +70,15 @@ struct Style: Codable, Identifiable, Equatable {
     private static let words = ["MEOW!": "meow", "YIP!": "yip", "SQUEAK!": "squeak", "ROAR!": "roar", "WOOF!": "woof", "HEY!": "hey", "RIBBIT!": "ribbit", "ZAP!": "zap", "FWOOSH!": "fwoosh", "BRRR!": "brrr", "BOOM!": "boom", "POOF!": "poof", "TA-DA!": "tada"]
     var isBuiltin: Bool { Style.builtins.contains { $0.id == id } }
 
+    /// 蓝色阿比单独记住一组毛色，来回切换时保留两边的自定义配色。
+    mutating func selectPattern(_ next: Pattern) {
+        if (pattern == .blueAby) != (next == .blueAby) {
+            (fur, alternateFur) = (alternateFur ?? "A78161", fur)
+            (fur2, alternateFur2) = (alternateFur2 ?? "4C525D", fur2)
+        }
+        pattern = next
+    }
+
     static func random() -> Style {
         func hex(_ h: CGFloat, _ s: CGFloat, _ b: CGFloat) -> String { NSColor(hue: h.truncatingRemainder(dividingBy: 1), saturation: s, brightness: b, alpha: 1).hex }
         var s = Style()
@@ -76,10 +86,10 @@ struct Style: Codable, Identifiable, Equatable {
         s.name = L("surprise.names").split { ",，、".contains($0) }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.randomElement() ?? "Biscuit"
         s.animal = [.cat, .cat, .cat, .fox, .bunny, .bear, .dog].randomElement()!
         s.word = s.animal.word
-        s.pattern = Pattern.allCases.filter { !$0.isSuit }.randomElement()!
         let h = CGFloat.random(in: 0...1), dark = Bool.random()
         s.fur = hex(h, .random(in: 0.15...0.7), dark ? .random(in: 0.1...0.35) : .random(in: 0.75...1))
         s.fur2 = hex(h + .random(in: -0.08...0.08), .random(in: 0.2...0.7), dark ? .random(in: 0.6...1) : .random(in: 0.3...0.6))
+        s.selectPattern(Pattern.allCases.filter { !$0.isSuit }.randomElement()!)
         s.eye = hex(h + 0.5, 0.65, 0.95)
         s.pupil = "101010"
         s.pupilSize = .random(in: 0.6...0.85)

@@ -21,6 +21,21 @@ static float cone(float2 p, float2 a, float2 b, float ra, float rb) {
     if (k > c * l) return length(w - float2(0, l)) - rb;
     return dot(w, float2(c, s)) - ra;
 }
+// Return the distance, position along the ear and local radius. The arc
+// centred at (-cx, cy) meets both round ends tangentially in ear space.
+static float3 earArc(float2 p, float4 a, float4 b) {
+    float2 axis = b.xy - a.xy, q = p - a.xy;
+    float len = length(axis), dr = a.w - b.w;
+    if (len <= dr + .001) return float3(length(q) - a.w, 0, a.w);
+    float span = 1.5 * len;
+    float cy = .5 * (len - dr * (2 * span + dr) / len);
+    float cx = sqrt(span * span - cy * cy);
+    float x = abs(cross2(axis, q)) / len, y = dot(axis, q) / len;
+    // The ray from the arc centre through p meets the ear axis at h.
+    float h = clamp((cx * y + cy * x) / (cx + x), 0.0, len);
+    float r = a.w + span - length(float2(cx, cy - h));
+    return float3(length(float2(x, y - h)) - r, h / len, r);
+}
 static float smin(float a, float b, float k) { if (k < .01) return min(a, b); float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * .25; }
 static float cover(float d, float aa) { return clamp(.5 - d / aa, 0.0, 1.0); }
 static float hash(float2 p) { return fract(sin(dot(p, float2(41.3, 289.1))) * 43758.5); }
@@ -40,13 +55,6 @@ static float3 lynxFur(float3 fur, float3 stripe, int part, float t, float f, flo
         col = mix(col, stripe, .85 * cover(lock, aa));
         col = mix(col, stripe, (.98 - .55 * temple) * smoothstep(-aa, aa + .045 + .10 * temple, y - crown));
         col = mix(col, stripe, smoothstep(.40, .88, y) * .75);
-        if (f > 0) {
-            float muzzle = length(float2(x - .15, (y + .50) * 1.08)) - .29;
-            col = mix(col, cream, cover(min(muzzle, length(float2(x, y + .58)) - .29), aa));
-            float w = y + .42 + .36 * (x - .55) * (x - .55);
-            float hairs = min(abs(w - .12 * x), min(abs(w + .07 * x), abs(w + .30 * x)));
-            col = mix(col, cream, cover(hairs - .014, aa) * smoothstep(.25, .48, x));
-        }
         return col;
     }
     if (part == 8) return mix(stripe, fur, .34 + .28 * t);
@@ -54,22 +62,80 @@ static float3 lynxFur(float3 fur, float3 stripe, int part, float t, float f, flo
     return mix(fur, stripe, part == 7 ? .0 : .12 * (1 - t));
 }
 
+// 蓝色阿比以暖棕色为底，冷灰色从额头和背部向毛尖渐深。
+static float3 blueAbyFur(float3 fur, float3 slate, int part, float t, float dorsal, float f, float x, float y) {
+    float3 beige = float3(.91, .70, .50);
+    if (part == 2) {
+        float front = smoothstep(.02, .60, f);
+        float brow = length(float2(x - .43, (y - .04) * 1.12));
+        float warmth = .78 * (1 - smoothstep(.16, .50, brow));
+        warmth = max(warmth, .95 * (1 - smoothstep(-.51, .22, y + .20 * x)));
+        float3 col = mix(fur, beige, warmth * front);
+        float fringe = min(.12 + 2.15 * x, .28 + 1.8 * abs(x - .20));
+        float crown = min(.58 - .48 * x * x, fringe) - .38 * (1 - front);
+        float cap = smoothstep(-.02, .14, y - crown) * (1 - .38 * smoothstep(.52, .88, x));
+        float cheek = y + .19 - .46 * (x - .64);
+        float bands = (1 - smoothstep(.015, .11, min(abs(cheek), abs(cheek + .18)))) * smoothstep(.55, .76, x);
+        float ticking = .50 + .37 * smoothstep(.26, .97, y);
+        return mix(col, slate, ticking * cap + .43 * bands * front);
+    }
+    if (part == 8) return mix(fur, slate, .18 + .60 * smoothstep(.32, .96, t));
+    if (part == 9) return mix(fur, slate, .16 + .84 * smoothstep(.45, .96, t));
+    if (part <= 1) return mix(mix(beige, fur, smoothstep(-.85, .32, dorsal)), slate, .64 * smoothstep(.10, .96, dorsal));
+    return mix(fur, beige, part == 7 ? .70 : .12 + .58 * t);
+}
+
+static float3 muzzleFur(float3 col, float x, float y, float aa) {
+    float3 cream = float3(1, .918, .786);
+    float muzzle = length(float2(x - .15, (y + .50) * 1.08)) - .29;
+    col = mix(col, cream, cover(min(muzzle, length(float2(x, y + .58)) - .29), aa));
+    float w = y + .42 + .36 * (x - .55) * (x - .55);
+    float hairs = min(abs(w - .12 * x), min(abs(w + .07 * x), abs(w + .30 * x)));
+    return mix(col, cream, cover(hairs - .014, aa) * smoothstep(.25, .48, x));
+}
+
 static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
+    int pat = int(u.p1.x);
+    bool blueAby = pat == 9;
+    bool lynx = (pat == 8 || blueAby) && u.p3.z == 0;
+    float faceHeight = lynx ? .88 : 1.0;
+    float2 hq = (p - u.headC.xy) / u.headC.w;
+    float2 headP = p;
+    if (lynx) {
+        // Compress along the head's own vertical axis, anchored near the collar.
+        // Above the crown the ears move with the head without getting shorter.
+        float2 up = u.headU.xy;
+        float anchor = .58;
+        hq += up * min((dot(hq, up) + anchor) / faceHeight, 1.0 + anchor) * (1.0 - faceHeight);
+        // Taper only the lower outline, leaving the muzzle and eyes centred as the head turns.
+        float x = abs(cross2(up, hq - .24 * u.headF.xy));
+        float taper = .28 * x * smoothstep(.42, .90, -dot(hq, up)) * smoothstep(.15, .85, u.headF.z);
+        headP = u.headC.xy + (hq - up * taper) * u.headC.w;
+    }
     int n = int(u.view.z);
     float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4;
     float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1);
     for (int i = 0; i < n; i++) {
         constant Prim &q = pr[i];
-        float d = cone(p, q.a.xy, q.b.xy, q.a.w, q.b.w);
-        D = smin(D, d, q.up.w);
-        float2 ba = q.b.xy - q.a.xy; float t = clamp(dot(p - q.a.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
-        float r = mix(q.a.w, q.b.w, t), z = mix(q.a.z, q.b.z, t);
         int part = int(q.info.x);
+        float2 pt = part == 2 || part == 8 ? headP : p;
+        float d, t, r;
+        if (lynx && part == 8) {
+            float3 ear = earArc(pt, q.a, q.b);
+            d = ear.x; t = ear.y; r = ear.z;
+        } else {
+            d = cone(pt, q.a.xy, q.b.xy, q.a.w, q.b.w);
+            float2 ba = q.b.xy - q.a.xy;
+            t = clamp(dot(pt - q.a.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
+            r = mix(q.a.w, q.b.w, t);
+        }
+        D = smin(D, d, q.up.w);
+        float z = mix(q.a.z, q.b.z, t);
         if (d < nearest) { nearest = d; near = i; nt = t; }
         if (d < 0) {
-            float2 off = p - mix(q.a.xy, q.b.xy, t); float h = sqrt(max(r * r - dot(off, off), 0.0));
+            float2 off = pt - mix(q.a.xy, q.b.xy, t); float h = sqrt(max(r * r - dot(off, off), 0.0));
             float zz = z + h;
             if (zz > best) { best = zz; win = i; wt = t; nrm = float3(off, h) / r; }
         }
@@ -82,14 +148,14 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     }
     if (best < -9e3) { win = near; wt = nt; }
     constant Prim &w = pr[win];
-    int part = int(w.info.x), pat = int(u.p1.x);
+    int part = int(w.info.x);
     float T = mix(w.info.y, w.info.z, wt), dorsal = dot(nrm, w.up.xyz);
     float3 vF = u.headF.xyz, vL = u.headL.xyz, vU = u.headU.xyz;
-    float2 hq = (p - u.headC.xy) / u.headC.w; float hh = 1 - dot(hq, hq);
+    float hh = 1 - dot(hq, hq);
     float3 hv = float3(hq, sqrt(max(hh, 0.0)));
     float f = dot(hv, vF), l = dot(hv, vL), uu = dot(hv, vU);
     bool isHead = part == 2 || part == 12;
-    bool lynx = pat == 8 && u.p3.z == 0, suit = pat == 6 || pat == 7;
+    bool suit = pat == 6 || pat == 7;
 
     float3 col = u.fur.rgb; float m = 0;
     if (part <= 9 || part == 12) {
@@ -130,12 +196,14 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             m = r > .3 ? 1 - smoothstep(.2, .28, length(o - (r - .5) * .3)) : 0;
             if (part == 2 && f > .3 && uu < .25) m = 0;
             if (part == 7) m = 0;
-        } else if (pat == 8) {
+        } else if (pat == 8 || blueAby) {
             if (part == 9 && best > -9e3) {                                   // project onto the tail's tangent across segment joints
                 float3 axis = w.b.xyz - w.a.xyz;
                 T = mix(w.info.y, w.info.z, dot(float3(p, best) - w.a.xyz, axis) / max(dot(axis, axis), .001));
             }
-            col = lynxFur(col, u.fur2.rgb, part, T, f, abs(l), uu, aa / u.headC.w);
+            col = blueAby ? blueAbyFur(col, u.fur2.rgb, part, T, dorsal, f, abs(l), uu)
+                          : lynxFur(col, u.fur2.rgb, part, T, f, abs(l), uu, aa / u.headC.w);
+            if (part == 2 && f > 0) col = muzzleFur(col, abs(l), uu, aa / u.headC.w);
         } else if (suit) {                                                     // hero suit
             if (part <= 1 || (part >= 3 && part <= 7)) m = 1;
             if (part == 2 && hh > 0 && f > 0) {
@@ -157,7 +225,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             float d = w.info.w > 0 ? dEar : dEar2, low = u.p3.z == 3 ? 1.0 : smoothstep(.12, .5, T);
             col = mix(col, u.inner.rgb, cover(d + (lynx ? 1.8 : 2.9), aa * 2) * smoothstep(.15, .4, vF.z) * low);
             if (lynx && best > -9e3) {
-                float3 ear = (float3(p, best) - u.headC.xyz) / u.headC.w;
+                float3 ear = (float3(headP, best) - u.headC.xyz) / u.headC.w;
                 float x = abs(dot(ear, vL)), y = dot(ear, vU);
                 float tufts = .86 - .24 * abs(fract((y - .38 * x) * 7.5) - .5);
                 float tuft = cover(x - tufts, aa / u.headC.w) * smoothstep(.54, .71, y) * (1 - smoothstep(.91, 1.05, y));
@@ -197,17 +265,19 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     // Face
     if (isHead && hh > 0 && f > 0) {
         float es = .245 * u.p2.w, ex = .43;
-        float2 e = float2(abs(l) - ex, uu - .03) / es; float fw = max(aa / u.headC.w / es * 1.1 / max(.3, abs(f)), .02);
+        float2 e = float2(abs(l) - ex, (uu - .03) * faceHeight) / es;
+        float fw = max(aa / u.headC.w / es * 1.1 / max(.3, abs(f)), .02);
         if (abs(l) < 1) {
             int mode = int(u.p1.z); float open = u.p1.w;
             if (mode == 0 && open < .25) mode = 2;
             if (mode == 0 && lynx) {                                           // sloping lids, golden iris and oval pupil
-                float2 g = float2(e.x, (e.y - .10 * e.x) / mix(.28, .85, open));
-                float lid = g.y + .40 * g.x * g.x - .79;
-                float eye = max(lid, length(g) - 1);
+                float2 g = float2(e.x, (e.y - .04 * e.x) / mix(.28, .85, open));
+                float lid = g.y + .54 * g.x * g.x - .93;
+                float rim = length(float2(g.x, .94 * abs(g.y) + .08)) - 1;
+                float eye = -smin(-lid, -rim, .12);
                 col = mix(col, u.pupil.rgb, cover(eye - .08, fw));
                 float3 iris = u.eye.rgb * (1.08 - .40 * smoothstep(-.25, .62, g.y));
-                float pupil = length(float2(g.x * 1.18, (g.y - .12) * .90)) - u.p3.y;
+                float pupil = length(float2(g.x * 1.30, (g.y - .12) * .90)) - u.p3.y;
                 iris = mix(iris, u.pupil.rgb, cover(pupil, fw));
                 col = mix(col, iris, cover(max(eye + .09, lid + .18), fw));
                 col = mix(col, float3(1), cover(length(g - float2(.23 * sign(l), .23)) - .16, fw));
@@ -238,7 +308,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             float lip = cone(float2(abs(l), uu), float2(0, -.50), float2(.14, -.56), .024, .012);
             if (u.p2.x <= .03) col = mix(col, u.pupil.rgb, cover(min(lip, max(abs(l) - .02, abs(uu + .43) - .08)), fa));
             col = mix(col, u.pupil.rgb, cover(nose - .014, fa));
-            col = mix(col, float3(.66, .34, .22), cover(nose + .025, fa));
+            col = mix(col, blueAby ? float3(.73, .43, .43) : float3(.66, .34, .22), cover(nose + .025, fa));
         }
         if (u.p2.x > .03) {                                                     // open mouth
             float k = u.p2.x; float2 g = float2(l, uu + .42);

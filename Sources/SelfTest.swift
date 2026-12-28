@@ -84,6 +84,19 @@ enum SelfTest {
             func rig(_ s: Style) -> RigFrame { buildRig(Pose(), style: s, heading: -.pi / 2, eyes: .open, spinner: -1, time: 0) }
             let dressed = rig(copy); copy.accessory = .none; let plain = rig(copy)
             check("Songsong keeps its coat and pointer position without the jacket", dressed.u.p1.x == 8 && plain.u.p1.x == 8 && dressed.paw == plain.paw && dressed.u.p3.w == 1 && plain.u.p3.w == 0 && dressed.prims.contains { $0.info.x == Part.button.rawValue } && !plain.prims.contains { $0.info.x == Part.button.rawValue })
+            var blue = copy; blue.fur = "D0A777"; blue.selectPattern(.blueAby)
+            let blueRig = rig(blue)
+            check("Blue Abyssinian keeps Songsong's shape", blueRig.u.p1.x == 9 && blue.fur == "A78161" && blue.fur2 == "4C525D" &&
+                  blueRig.prims.elementsEqual(plain.prims) { $0.a == $1.a && $0.b == $1.b && $0.info == $1.info })
+            var tint = blue; tint.fur = "000000"; tint.fur2 = "0000FF"
+            check("Blue Abyssinian mixes in 10% of the secondary colour", rig(tint).u.fur2 == SIMD4(0, 0, 0.10, 1))
+            blue.fur2 = "464F60"
+            if var saved = try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(blue)) {
+                saved.selectPattern(.lynx)
+                check("switching back restores the previous coat", saved.fur == "D0A777" && saved.fur2 == copy.fur2)
+                saved.selectPattern(.blueAby)
+                check("custom Blue Abyssinian colours survive saving and switching", saved == blue)
+            } else { check("Blue Abyssinian survives saving", false) }
         } else { check("Songsong is in Styles", false) }
         f = fresh(); _ = run(0.6, f) { _, _ in at(900, 500) }; _ = run(1.5, f) { _, _ in at(900, 500) }
         check("turns back to face you", abs(wrapAngle(f.anim.heading + 0.8)) < 0.1, "\(f.anim.heading)")

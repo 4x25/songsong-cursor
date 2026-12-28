@@ -243,7 +243,7 @@ struct StyleEditor: View {
                     HStack(alignment: .bottom) { field(L("edit.emoji"), Binding(get: { s.emoji }, set: { v in model.edit { $0.emoji = v.last.map(String.init) ?? ""; $0.imageFile = nil } }), "🐸").frame(width: 90); Button(L("edit.emojiList")) { NSApp.orderFrontCharacterPalette(nil) }.buttonStyle(Pill(look: model.look)) }
                     Button(L("edit.ownPicture")) { model.choosePicture() }.buttonStyle(Pill(look: model.look, fill: .black.opacity(0.08)))
                 } else {
-                    tiles(L("edit.pattern"), Pattern.allCases, s.pattern, \.label, { $0.pattern = $1 }) { $0.pattern = $1 }
+                    tiles(L("edit.pattern"), Pattern.allCases, s.pattern, \.label, { $0.selectPattern($1) }) { $0.selectPattern($1) }
                     color(L("edit.mainColour"), \.fur)
                     if s.pattern != .solid || s.animal == .bear { color(L("edit.secondColour"), \.fur2) }
                     color(L("edit.insideEars"), \.inner)

@@ -70,7 +70,7 @@ static class SelfTest
         f = Fresh(); Go(0.6, f, (t, i) => At(900, 500)); Go(1.5, f, (t, i) => At(900, 500)); Check("turns back to face you", M.abs(M.wrapAngle(f.anim.heading + 0.8f)) < 0.1f, f.anim.heading);
         var js = new System.Web.Script.Serialization.JavaScriptSerializer(); int lost = 0;
         for (int i = 0; i < 200; i++) { var r = Style.Surprise(); if (Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(r.ToJson()))).Key != r.Key) lost++; } Check("styles survive saving", lost == 0, lost);
-        Check("Windows only offers options it can draw", !Style.Patterns.Contains(Pattern.suit) && !Style.Patterns.Contains(Pattern.hood) && !Style.Accessories.Contains(Accessory.cape) && Style.PatternLabels.Length == 7 && Style.AccessoryLabels.Length == 5);
+        Check("Windows only offers options it can draw", !Style.Patterns.Contains(Pattern.suit) && !Style.Patterns.Contains(Pattern.hood) && !Style.Accessories.Contains(Accessory.cape) && Style.Patterns.Contains(Pattern.blueAby) && Style.PatternLabels.Length == 8 && Style.AccessoryLabels.Length == 5);
         var mac = Style.FromJson(js.Deserialize<Dictionary<string, object>>("{\"id\":\"X\",\"name\":\"From a Mac\",\"animal\":\"fox\",\"pattern\":2,\"accessory\":\"bow\",\"fluff\":2.4000000953674316,\"nose\":true,\"emoji\":\"\U0001F438\"}")); Check("opens a style made on a Mac", mac.animal == Animal.fox && mac.pattern == Pattern.tuxedo && mac.accessory == Accessory.bow && mac.nose);
         Check("Songsong is the only built-in", Style.Builtins.Length == 1 && Style.Builtins[0].id == "songsong" && Style.Builtins[0].name == "Songsong" && Style.Builtins[0].pattern == Pattern.lynx && Style.Builtins[0].accessory == Accessory.jacket);
         var songsong = Style.Builtins.Single(x => x.id == "songsong").Copy(); songsong.id = "copy"; songsong.accessoryColor = "39B3A3";
@@ -79,6 +79,17 @@ static class SelfTest
         RigFrame Outfit() => Rig.Build(Pose.Rest, saved, -M.PI / 2, EyeMode.open, -1, 0);
         var dressed = Outfit(); songsong.accessory = Accessory.none; saved.accessory = Accessory.none; var plain = Outfit();
         Check("Songsong keeps its coat and pointer position without the jacket", dressed.u.p1.x == plain.u.p1.x && dressed.paw.Equals(plain.paw) && dressed.u.p3.w == 1 && plain.u.p3.w == 0 && dressed.prims.Any(x => x.info.x == (int)Part.button) && !plain.prims.Any(x => x.info.x == (int)Part.button));
+        var blue = saved.Copy(); blue.fur = "D0A777"; blue.SelectPattern(Pattern.blueAby);
+        var blueRig = Rig.Build(Pose.Rest, blue, -M.PI / 2, EyeMode.open, -1, 0);
+        Check("Blue Abyssinian keeps Songsong's shape", blueRig.u.p1.x == 9 && blue.fur == "A78161" && blue.fur2 == "4C525D" && blueRig.prims.SequenceEqual(plain.prims));
+        var tint = blue.Copy(); tint.fur = "000000"; tint.fur2 = "0000FF";
+        Check("Blue Abyssinian mixes in 10% of the secondary colour", Rig.Build(Pose.Rest, tint, -M.PI / 2, EyeMode.open, -1, 0).u.fur2.Equals(new V4(0, 0, 0.10f, 1)));
+        blue.fur2 = "464F60";
+        var restored = Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(blue.ToJson())));
+        restored.SelectPattern(Pattern.lynx);
+        Check("switching back restores the previous coat", restored.fur == "D0A777" && restored.fur2 == saved.fur2);
+        restored.SelectPattern(Pattern.blueAby);
+        Check("custom Blue Abyssinian colours survive saving and switching", restored.Key == blue.Key);
         var a1 = new Model(); a1.set.sounds = false; a1.set.soundVolume = 0.3; a1.Select("songsong"); a1.Edit(x => x.fur = "3366FF"); a1.Edit(x => x.name = "Blue"); Check("editing a built-in makes one copy", a1.custom.Count == 1 && a1.Current.name == "Blue" && Style.Builtins[0].fur == "D39F6C");
         a1.Save(); var b1 = new Model(); Check("settings and styles survive a restart", b1.custom.Count == 1 && b1.Current.Key == a1.Current.Key && !b1.set.sounds && b1.set.soundVolume == 0.3); b1.Remove(b1.Current); Check("delete falls back to Songsong", b1.custom.Count == 0 && b1.Current.id == "songsong"); b1.Save();
         var en = Lang.English.texts; var ids = Lang.All.Where(l => l.file == null).Select(l => l.id).ToArray(); Check("ships five languages", new[] { "en", "zh-Hans", "fr", "ja", "es" }.All(ids.Contains), string.Join(" ", ids));
