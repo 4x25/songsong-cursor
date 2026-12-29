@@ -41,7 +41,13 @@ Leave the mouse alone for a few seconds and your cat starts to play. Pick its to
 
 ![Songsong sitting, running and playing with yarn](docs/songsong.png)
 
-Songsong comes with a **Lynx tabby** coat and a **Varsity jacket**. You can change the coat, face, shape, outfit and jacket colour in the **Style** tab. Your first edit makes a copy, so you can always go back to the original.
+Songsong comes with a **Lynx tabby** coat and a **Varsity jacket**. You can change the coat, face, shape and outfit in the **Style** tab. Your first edit makes a copy, so you can always go back to the original.
+
+## Outfits
+
+![Front and back views of Songsong in a varsity jacket, fleece vest, floral knit, colorblock jacket, purple print vest, striped cami, mint sweatshirt and ivory anchor sweatshirt](docs/outfits.png)
+
+Each of the eight outfits keeps the colour you choose for it.
 
 ## Your language
 
