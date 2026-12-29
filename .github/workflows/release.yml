@@ -1,0 +1,40 @@
+name: Release
+on:
+  push:
+    tags: ['**']
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    if: github.event.created
+    uses: ./.github/workflows/macos.yml
+  windows:
+    if: github.event.created
+    uses: ./.github/workflows/windows.yml
+
+  publish:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Package Windows app
+        run: zip -j build/Songsong-Cursor-Windows.zip 'windows/out/Songsong Cursor.exe'
+      - name: Publish GitHub Release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=(build/Songsong-Cursor.zip build/Songsong-Cursor-Windows.zip)
+          if draft=$(gh release view --json isDraft --jq .isDraft -- "$GITHUB_REF_NAME" 2>/dev/null); then
+            gh release upload --clobber -- "$GITHUB_REF_NAME" "${assets[@]}"
+            if [[ "$draft" == true ]]; then
+              gh release edit --draft=false -- "$GITHUB_REF_NAME"
+            fi
+          else
+            gh release create --verify-tag --generate-notes -- "$GITHUB_REF_NAME" "${assets[@]}"
+          fi

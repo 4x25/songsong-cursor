@@ -6,11 +6,13 @@ on:
   pull_request:
     paths: ['Sources/**', 'Sounds/**', 'Languages/**', 'build.sh', '.github/workflows/macos.yml']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    # Use the Intel pool for releases and fall back to arm64 on retry. Both build a universal app.
+    runs-on: ${{ github.ref_type == 'tag' && github.run_attempt == 1 && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 20
     env: { SONGSONG_CURSOR_DIR: '${{ github.workspace }}/ci/settings' }
     steps:

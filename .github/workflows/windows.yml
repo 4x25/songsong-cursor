@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, windows]
     paths: ['windows/**', 'Sounds/**', 'Languages/**', '.github/workflows/windows.yml']
+  workflow_call:
 permissions:
   contents: read
 jobs:

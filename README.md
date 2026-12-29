@@ -79,4 +79,10 @@ The Windows version is in `windows/` (C#, no extra packages). `dotnet build wind
 
 On a Mac, your own styles are saved in `~/Library/Application Support/Songsong Cursor/styles.json`. `SONGSONG_CURSOR_DIR=$(mktemp -d) "build/Songsong Cursor.app/Contents/MacOS/SongsongCursor" --logictest` runs the checks without moving your pointer. `promo/` draws the video and pictures, and `promo/sound.py` makes every sound and the music.
 
+## Releases
+
+Push a new tag to GitHub to build and test both apps. Once both pass, GitHub Actions publishes `Songsong-Cursor.zip` (macOS) and `Songsong-Cursor-Windows.zip` to the tag's release. If the release already exists, the workflow updates the two downloads and keeps the release notes. Matching drafts go public after both uploads succeed.
+
+---
+
 Inspired by the "Cat cursor" concept by [bitan paul (@bitan_builds)](https://x.com/bitan_builds/status/2136065279038029899). All code and drawings here were made from scratch.
