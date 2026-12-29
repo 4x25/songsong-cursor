@@ -70,7 +70,10 @@ static class SelfTest
         f = Fresh(); Go(0.6, f, (t, i) => At(900, 500)); Go(1.5, f, (t, i) => At(900, 500)); Check("turns back to face you", M.abs(M.wrapAngle(f.anim.heading + 0.8f)) < 0.1f, f.anim.heading);
         var js = new System.Web.Script.Serialization.JavaScriptSerializer(); int lost = 0;
         for (int i = 0; i < 200; i++) { var r = Style.Surprise(); if (Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(r.ToJson()))).Key != r.Key) lost++; } Check("styles survive saving", lost == 0, lost);
-        Check("Windows only offers options it can draw", !Style.Patterns.Contains(Pattern.suit) && !Style.Patterns.Contains(Pattern.hood) && !Style.Accessories.Contains(Accessory.cape) && Style.Patterns.Contains(Pattern.blueAby) && Style.PatternLabels.Length == 8 && Style.AccessoryLabels.Length == 5);
+        Check("Windows only offers options it can draw", !Style.Patterns.Contains(Pattern.suit) && !Style.Patterns.Contains(Pattern.hood) && !Style.Accessories.Contains(Accessory.cape) && Style.Patterns.Contains(Pattern.blueAby) && Style.PatternLabels.Length == 8 &&
+              Style.Accessories.Contains(Accessory.fleeceVest) && Style.Accessories.Contains(Accessory.floralKnit) && Style.Accessories.Contains(Accessory.colorblockJacket) &&
+              Style.Accessories.Contains(Accessory.printedVest) && Style.Accessories.Contains(Accessory.stripedCami) &&
+              Style.Accessories.Contains(Accessory.mintSweatshirt) && Style.Accessories.Contains(Accessory.anchorSweatshirt) && Style.AccessoryLabels.Length == 12);
         var mac = Style.FromJson(js.Deserialize<Dictionary<string, object>>("{\"id\":\"X\",\"name\":\"From a Mac\",\"animal\":\"fox\",\"pattern\":2,\"accessory\":\"bow\",\"fluff\":2.4000000953674316,\"nose\":true,\"emoji\":\"\U0001F438\"}")); Check("opens a style made on a Mac", mac.animal == Animal.fox && mac.pattern == Pattern.tuxedo && mac.accessory == Accessory.bow && mac.nose);
         Check("Songsong is the only built-in", Style.Builtins.Length == 1 && Style.Builtins[0].id == "songsong" && Style.Builtins[0].name == "Songsong" && Style.Builtins[0].pattern == Pattern.lynx && Style.Builtins[0].accessory == Accessory.jacket);
         var songsong = Style.Builtins.Single(x => x.id == "songsong").Copy(); songsong.id = "copy"; songsong.accessoryColor = "39B3A3";
@@ -79,6 +82,78 @@ static class SelfTest
         RigFrame Outfit() => Rig.Build(Pose.Rest, saved, -M.PI / 2, EyeMode.open, -1, 0);
         var dressed = Outfit(); songsong.accessory = Accessory.none; saved.accessory = Accessory.none; var plain = Outfit();
         Check("Songsong keeps its coat and pointer position without the jacket", dressed.u.p1.x == plain.u.p1.x && dressed.paw.Equals(plain.paw) && dressed.u.p3.w == 1 && plain.u.p3.w == 0 && dressed.prims.Any(x => x.info.x == (int)Part.button) && !plain.prims.Any(x => x.info.x == (int)Part.button));
+        var vest = saved.Copy(); vest.accessory = Accessory.fleeceVest;
+        var fitted = Rig.Build(Pose.Rest, vest, -M.PI / 2, EyeMode.open, -1, 0);
+        Check("Fleece vest leaves the legs bare", fitted.u.p3.w == 2 && fitted.paw.Equals(plain.paw) &&
+              fitted.prims[0].info.x == (int)Part.body && fitted.prims[1].info.x == (int)Part.neck &&
+              fitted.prims.Skip(2).SequenceEqual(plain.prims.Skip(2)));
+        vest.WearColor = "8AB5A7";
+        Check("Fleece vest starts lavender and saves its own colour", fitted.u.acc.Equals(Style.Vec("BDA9D9")) &&
+              Rig.Build(Pose.Rest, vest, -M.PI / 2, EyeMode.open, -1, 0).u.acc.Equals(Style.Vec("8AB5A7")) && vest.accessoryColor == saved.accessoryColor &&
+              Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(vest.ToJson()))).Key == vest.Key);
+        var knit = vest.Copy(); knit.accessory = Accessory.floralKnit;
+        var sweater = Rig.Build(Pose.Rest, knit, -M.PI / 2, EyeMode.open, -1, 0);
+        var sleeves = Enumerable.Range(0, sweater.prims.Count).Where(i => sweater.prims[i].info.x == (int)Part.forelow).ToArray();
+        Check("Floral knit sleeves follow the forelegs", sweater.u.p3.w == 3 && sweater.paw.Equals(plain.paw) &&
+              sleeves.Length == 2 && sleeves.All(i => sweater.prims[i - 1].info.x == (int)Part.foreleg && sweater.prims[i - 1].b.Equals(sweater.prims[i].a)));
+        knit.WearColor = "84AEDA";
+        Check("Floral knit starts blue and remembers its own colour", sweater.u.acc.Equals(Style.Vec("90BDDF")) &&
+              Rig.Build(Pose.Rest, knit, -M.PI / 2, EyeMode.open, -1, 0).u.acc.Equals(Style.Vec("84AEDA")) && knit.fleeceColor == vest.WearColor &&
+              Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(knit.ToJson()))).Key == knit.Key);
+        var jacket = knit.Copy(); jacket.accessory = Accessory.colorblockJacket;
+        var suit = Rig.Build(Pose.Rest, jacket, -M.PI / 2, EyeMode.open, -1, 0);
+        Check("Colorblock jacket has four snaps and keeps the pointer in place", suit.u.p3.w == 4 && suit.paw.Equals(plain.paw) &&
+              suit.prims.Count(x => x.info.x == (int)Part.button) == 4 && dressed.prims.Count(x => x.info.x == (int)Part.button) == 3);
+        jacket.WearColor = "87A96B";
+        Check("Colorblock jacket starts green and saves its own colour", suit.u.acc.Equals(Style.Vec("B2B54D")) &&
+              Rig.Build(Pose.Rest, jacket, -M.PI / 2, EyeMode.open, -1, 0).u.acc.Equals(Style.Vec("87A96B")) && jacket.knitColor == knit.WearColor &&
+              Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(jacket.ToJson()))).Key == jacket.Key);
+        var printed = jacket.Copy(); printed.accessory = Accessory.printedVest;
+        var tank = Rig.Build(Pose.Rest, printed, -M.PI / 2, EyeMode.open, -1, 0);
+        Check("Printed vest leaves the legs and pointer in place", tank.u.p3.w == 5 && tank.paw.Equals(plain.paw) &&
+              tank.prims.Last().info.x == (int)Part.neck &&
+              tank.prims.Skip(2).Take(tank.prims.Count - 3).SequenceEqual(plain.prims.Skip(2)));
+        printed.WearColor = "9CB6DE";
+        Check("Printed vest saves its lilac colour independently", tank.u.acc.Equals(Style.Vec("B19FC9")) &&
+              Rig.Build(Pose.Rest, printed, -M.PI / 2, EyeMode.open, -1, 0).u.acc.Equals(Style.Vec("9CB6DE")) &&
+              printed.fleeceColor == vest.WearColor && printed.colorblockColor == jacket.WearColor &&
+              Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(printed.ToJson()))).Key == printed.Key);
+        var cami = printed.Copy(); cami.accessory = Accessory.stripedCami;
+        var straps = Rig.Build(Pose.Rest, cami, -M.PI / 2, EyeMode.open, -1, 0);
+        Check("Striped cami leaves the legs and pointer in place", straps.u.p3.w == 6 && straps.paw.Equals(plain.paw) &&
+              straps.prims.Last().info.x == (int)Part.neck &&
+              straps.prims.Skip(2).Take(straps.prims.Count - 3).SequenceEqual(plain.prims.Skip(2)));
+        cami.WearColor = "8AB5A7";
+        Check("Striped cami saves its pink colour independently", straps.u.acc.Equals(Style.Vec("F5B3AC")) &&
+              Rig.Build(Pose.Rest, cami, -M.PI / 2, EyeMode.open, -1, 0).u.acc.Equals(Style.Vec("8AB5A7")) &&
+              cami.printedVestColor == printed.WearColor && cami.accessoryColor == saved.accessoryColor &&
+              Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(cami.ToJson()))).Key == cami.Key);
+        var mint = cami.Copy(); mint.accessory = Accessory.mintSweatshirt;
+        var sweatshirt = Rig.Build(Pose.Rest, mint, -M.PI / 2, EyeMode.open, -1, 0);
+        var cuffs = Enumerable.Range(0, sweatshirt.prims.Count).Where(i => sweatshirt.prims[i].info.x == (int)Part.forelow).ToArray();
+        Check("Mint sweatshirt has two sleeves and no harness", sweatshirt.u.p3.w == 7 && sweatshirt.paw.Equals(plain.paw) &&
+              sweatshirt.prims.Count == plain.prims.Count && cuffs.Length == 2 && cuffs.All(i =>
+              {
+                  var arm = sweatshirt.prims[i - 1]; var cuff = sweatshirt.prims[i];
+                  return arm.info.x == (int)Part.foreleg && arm.b.Equals(cuff.a) &&
+                         cuff.a.w > plain.prims[i].a.w && cuff.b.Equals(plain.prims[i].b);
+              }));
+        mint.WearColor = "EBBECD";
+        Check("Mint sweatshirt saves its green colour independently", sweatshirt.u.acc.Equals(Style.Vec("D5E9C6")) &&
+              Rig.Build(Pose.Rest, mint, -M.PI / 2, EyeMode.open, -1, 0).u.acc.Equals(Style.Vec("EBBECD")) &&
+              mint.camiColor == cami.WearColor && mint.accessoryColor == saved.accessoryColor &&
+              Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(mint.ToJson()))).Key == mint.Key);
+        var anchor = mint.Copy(); anchor.accessory = Accessory.anchorSweatshirt;
+        var nautical = Rig.Build(Pose.Rest, anchor, -M.PI / 2, EyeMode.open, -1, 0);
+        Check("Anchor sweatshirt keeps the sleeves and has no neck warmer", nautical.u.p3.w == 8 && nautical.paw.Equals(plain.paw) &&
+              nautical.prims.SequenceEqual(sweatshirt.prims));
+        anchor.WearColor = "A4BECC";
+        Check("Anchor sweatshirt saves its ivory colour independently", nautical.u.acc.Equals(Style.Vec("F6E8D4")) &&
+              Rig.Build(Pose.Rest, anchor, -M.PI / 2, EyeMode.open, -1, 0).u.acc.Equals(Style.Vec("A4BECC")) &&
+              anchor.sweatshirtColor == mint.WearColor && anchor.accessoryColor == saved.accessoryColor &&
+              Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(anchor.ToJson()))).Key == anchor.Key);
+        jacket.accessory = Accessory.jacket;
+        Check("Switching back restores the varsity jacket", Rig.Build(Pose.Rest, jacket, -M.PI / 2, EyeMode.open, -1, 0).u.acc.Equals(dressed.u.acc));
         var blue = saved.Copy(); blue.fur = "D0A777"; blue.SelectPattern(Pattern.blueAby);
         var blueRig = Rig.Build(Pose.Rest, blue, -M.PI / 2, EyeMode.open, -1, 0);
         Check("Blue Abyssinian keeps Songsong's shape", blueRig.u.p1.x == 9 && blue.fur == "A78161" && blue.fur2 == "4C525D" && blueRig.prims.SequenceEqual(plain.prims));

@@ -20,7 +20,7 @@ struct Uniforms {
     var line = SIMD4<Float>(), inner = SIMD4<Float>(), acc = SIMD4<Float>()
     var p1 = SIMD4<Float>()         // pattern, outline width, eye mode, eye open
     var p2 = SIMD4<Float>()         // mouth, spinner (-1 = none), nose, eye size
-    var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, jacket
+    var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, garment (1 varsity, 2 fleece, 3 knit, 4 colorblock, 5 print, 6 cami, 7 mint, 8 anchor)
 }
 enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, button }
 
@@ -67,8 +67,24 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     let axis = simd_normalize(pose.chest - pose.hip)
     let dorsal = simd_normalize(V3(-axis.z, 0, axis.x) + V3(0, 0, 0.001))
     let hr = pose.hipR * s.chub, cr = pose.chestR * s.chub
-    let lynx = s.animal == .cat && (s.pattern == .lynx || s.pattern == .blueAby), jacket = s.accessory == .jacket
-    add(pose.hip, hr, pose.chest, cr, .body, k: 0, up: dorsal)
+    let lynx = s.animal == .cat && (s.pattern == .lynx || s.pattern == .blueAby)
+    let colorblock = s.accessory == .colorblockJacket, jacket = s.accessory == .jacket || colorblock
+    // 按款式指定着色器编号、肩部厚度和袖子厚度，无袖款保留原来的前腿。
+    let garment: Float, padding: Float, sleeve: Float
+    switch s.accessory {
+    case .jacket: (garment, padding, sleeve) = (1, 0, 1.2)
+    case .fleeceVest: (garment, padding, sleeve) = (2, 0.8, 0)
+    case .floralKnit: (garment, padding, sleeve) = (3, 1.2, 1.8)
+    case .colorblockJacket: (garment, padding, sleeve) = (4, 0.8, 1.6)
+    case .printedVest: (garment, padding, sleeve) = (5, 0.8, 0)
+    case .stripedCami: (garment, padding, sleeve) = (6, 0.5, 0)
+    case .mintSweatshirt: (garment, padding, sleeve) = (7, 1.3, 1.9)
+    case .anchorSweatshirt: (garment, padding, sleeve) = (8, 1.3, 1.9)
+    default: (garment, padding, sleeve) = (0, 0, 0)
+    }
+    // 前两段分别是躯干和脖子，衣料着色时用它们定位领口和下摆。
+    let shoulderR = cr + padding
+    add(pose.hip, hr, pose.chest, shoulderR, .body, k: 0, up: dorsal)
 
     // Head frame
     let roll = pose.headRoll - (lynx ? 0.07 : 0)
@@ -78,7 +94,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     let hs = s.head * 1.1
     func H(_ f: Float, _ l: Float, _ u: Float) -> V3 { pose.head + (F * f + L * l + U * u) * hs }
     let neckEnd = simd_mix(pose.chest, pose.head, V3(repeating: 0.6))
-    add(pose.chest, cr * 0.92, neckEnd, 13 * hs, .neck, k: 9, up: dorsal)
+    add(pose.chest, padding > 0 ? shoulderR : cr * 0.92, neckEnd, 13 * hs + padding, .neck, k: 9, up: dorsal)
     let R = 19 * hs
     add(H(-1.5, 0, 2), 18 * hs, H(3, 0, -3), 16 * hs, .head, k: 8, up: U)
     if s.animal == .fox || s.animal == .dog { add(H(8, 0, -6), 10 * hs, H(s.animal == .fox ? 23 : 19, 0, -7), (s.animal == .fox ? 3.2 : 7) * hs, .muzzle, k: 5, up: U) }
@@ -121,13 +137,13 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         let bend: Float = front ? -2 : 4
         let knee = simd_mix(root, paw, V3(repeating: 0.52)) + V3(bend, 0, 0)
         let foot = paw + V3(3.2, 0, 0)
-        let pad: Float = front && jacket ? 1.2 : 0
+        let pad: Float = front ? sleeve : 0
         add(root, front ? 8 + pad : 9.4, knee, 6.7 + pad, front ? .foreleg : .hindleg, k: 6, t1: 0.5)
         add(knee, 6.7 + pad, paw, 6, front ? .forelow : .hindlow, k: 4, t0: 0.5)
         add(paw, 6.2, foot, 6, .paw, k: 2)
         out.bones.append([flat(root), flat(knee), flat(paw), flat(foot)])
     }
-    let shoulder: Float = jacket ? 10 : 6
+    let shoulder: Float = sleeve > 0 ? 10 : 6
     leg(pose.chest + V3(0, shoulder, -3), pose.fl, front: true); leg(pose.chest + V3(0, -shoulder, -3), pose.fr, front: true)
     leg(pose.hip + V3(-1, 7, -3), pose.hl, front: false); leg(pose.hip + V3(-1, -7, -3), pose.hr, front: false)
 
@@ -159,24 +175,37 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
 
     // Accessories
     switch s.accessory {
-    case .none: break
-    case .collar, .bow, .jacket:
+    case .none, .fleeceVest, .floralKnit, .mintSweatshirt, .anchorSweatshirt: break
+    case .printedVest, .stripedCami:
+        // 胸片从两肩向前腿之间收窄，趴下时随胸部高度缩短。
+        let drop = min(13, max(3, pose.chest.z - 11))
+        let bib = pose.chest + V3(cr * 0.56, 0, -drop)
+        add(pose.chest + V3(cr * 0.43, 0, -2), cr * 0.62, bib, cr * 0.39, .neck, k: 2, up: dorsal)
+    case .collar, .bow, .jacket, .colorblockJacket:
         let n = simd_mix(pose.chest, pose.head, V3(repeating: jacket ? 0.30 : 0.42)), f = simd_normalize(pose.head - pose.chest)
         let fw = simd_normalize(V3(f.z, 0, -f.x) + V3(0.001, 0, 0)), r = 12.6 * max(s.chub, hs)
-        let band: Float = jacket ? 3.8 : 2.6
+        let band: Float = colorblock ? 4.5 : jacket ? 3.8 : 2.6
         var prev = n + fw * r * 0.9
         for i in 1...10 {
-            let a = Float(i) / 10 * 2 * .pi, q = n + (fw * cos(a) * 0.9 + V3(0, 1, 0) * sin(a)) * r
+            let a = Float(i) / 10 * 2 * .pi
+            // 后领贴着颈部，低头时不会压住背上的贴布。
+            let depth = colorblock ? max(-0.22, cos(a)) : cos(a)
+            let q = n + (fw * depth * 0.9 + V3(0, 1, 0) * sin(a)) * r
             add(prev, band, q, band, .acc, k: 0); prev = q
         }
         let c = n + fw * (r + 2.5) - f * 1
         if jacket {
-            // Front panel between the sleeves. The snaps sit on its surface, below the collar.
-            let top = n + fw * (r * 0.9 + band), drop = min(14, max(3, pose.chest.z - 10))
+            // 两袖之间的门襟，第一颗按扣贴着立领，其余沿前襟弧度排列。
+            let top = n + fw * (r * 0.9 + band), drop = min(colorblock ? 16 : 14, max(3, pose.chest.z - 10))
             let bottom = pose.chest + V3(cr - 3, 0, -drop)
             add(top - V3(11, 0, 3), 11.5, bottom - V3(8, 0, 0), 8.5, .neck, k: 3, up: V3(0, 1, 0), side: 1)
-            for snap in [top + f, simd_mix(top, bottom, V3(repeating: 0.5)) + V3(1.5, 0, 0), bottom] {
-                add(snap, 1.9, snap, 1.9, .button, k: 0)
+            let intervals = colorblock ? 3 : 2
+            let snapR: Float = colorblock ? min(1.68, simd_distance(top, bottom) * 0.09) : 1.9
+            for i in 0...intervals {
+                let t = Float(i) / Float(intervals)
+                let lift = V3(6, 0, colorblock ? 4 : 0) * t * (1 - t)
+                let snap = i == 0 ? top + f : simd_mix(top, bottom, V3(repeating: t)) + lift
+                add(snap, snapR, snap, snapR, .button, k: 0)
             }
         } else if s.accessory == .collar { add(c - f * 2.5, 4, c - f * 3, 4, .white, k: 0) }
         else {
@@ -220,11 +249,11 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         out.u.fur2 = SIMD4(simd_mix(l3 * 0.65, slate, V3(repeating: 0.10)), 1)
     }
     out.u.eye = NSColorCache.rgba(s.eye); out.u.pupil = NSColorCache.rgba(s.pupil)
-    out.u.outline = NSColorCache.rgba(s.outline); out.u.inner = NSColorCache.rgba(s.inner); out.u.acc = NSColorCache.rgba(s.accessoryColor)
+    out.u.outline = NSColorCache.rgba(s.outline); out.u.inner = NSColorCache.rgba(s.inner); out.u.acc = NSColorCache.rgba(s.wearColor)
     out.u.line = SIMD4(lum < 0.25 ? l3 + (V3(repeating: 1) - l3) * 0.26 : l3 * 0.72, 1)
     out.u.p1 = SIMD4(Float(s.pattern.rawValue), 3.4 * s.outlineWidth, eyes.rawValue, pose.eyeOpen)
     out.u.p2 = SIMD4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize)
-    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), jacket ? 1 : 0)
+    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), garment)
     out.u.view.z = Float(out.prims.count); out.u.view.w = time
     out.head = V2(hc.x, hc.y)
     let e1 = flat(H(-4, 13, 38)), e2 = flat(H(-4, -13, 38))

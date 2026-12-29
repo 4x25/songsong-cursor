@@ -84,6 +84,74 @@ enum SelfTest {
             func rig(_ s: Style) -> RigFrame { buildRig(Pose(), style: s, heading: -.pi / 2, eyes: .open, spinner: -1, time: 0) }
             let dressed = rig(copy); copy.accessory = .none; let plain = rig(copy)
             check("Songsong keeps its coat and pointer position without the jacket", dressed.u.p1.x == 8 && plain.u.p1.x == 8 && dressed.paw == plain.paw && dressed.u.p3.w == 1 && plain.u.p3.w == 0 && dressed.prims.contains { $0.info.x == Part.button.rawValue } && !plain.prims.contains { $0.info.x == Part.button.rawValue })
+            var vest = copy; vest.accessory = .fleeceVest
+            let fitted = rig(vest)
+            check("Fleece vest leaves the legs bare", fitted.u.p3.w == 2 && fitted.paw == plain.paw &&
+                  fitted.prims[0].info.x == Part.body.rawValue && fitted.prims[1].info.x == Part.neck.rawValue &&
+                  fitted.prims.dropFirst(2).elementsEqual(plain.prims.dropFirst(2)) { $0.a == $1.a && $0.b == $1.b && $0.info == $1.info })
+            vest.wearColor = "8AB5A7"
+            check("Fleece vest starts lavender and saves its own colour", fitted.u.acc == NSColorCache.rgba("BDA9D9") &&
+                  rig(vest).u.acc == NSColorCache.rgba("8AB5A7") && vest.accessoryColor == copy.accessoryColor &&
+                  (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(vest))) == vest)
+            var knit = vest; knit.accessory = .floralKnit
+            let sweater = rig(knit)
+            let sleeves = sweater.prims.indices.filter { sweater.prims[$0].info.x == Part.forelow.rawValue }
+            check("Floral knit sleeves follow the forelegs", sweater.u.p3.w == 3 && sweater.paw == plain.paw &&
+                  sleeves.count == 2 && sleeves.allSatisfy { sweater.prims[$0 - 1].info.x == Part.foreleg.rawValue && sweater.prims[$0 - 1].b == sweater.prims[$0].a })
+            knit.wearColor = "84AEDA"
+            check("Floral knit starts blue and remembers its own colour", sweater.u.acc == NSColorCache.rgba("90BDDF") &&
+                  rig(knit).u.acc == NSColorCache.rgba("84AEDA") && knit.fleeceColor == vest.wearColor &&
+                  (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(knit))) == knit)
+            var jacket = knit; jacket.accessory = .colorblockJacket
+            let suit = rig(jacket)
+            check("Colorblock jacket has four snaps and keeps the pointer in place", suit.u.p3.w == 4 && suit.paw == plain.paw &&
+                  suit.prims.filter { $0.info.x == Part.button.rawValue }.count == 4 &&
+                  dressed.prims.filter { $0.info.x == Part.button.rawValue }.count == 3)
+            jacket.wearColor = "87A96B"
+            check("Colorblock jacket starts green and saves its own colour", suit.u.acc == NSColorCache.rgba("B2B54D") &&
+                  rig(jacket).u.acc == NSColorCache.rgba("87A96B") && jacket.knitColor == knit.wearColor &&
+                  (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(jacket))) == jacket)
+            var printed = jacket; printed.accessory = .printedVest
+            let tank = rig(printed)
+            check("Printed vest leaves the legs and pointer in place", tank.u.p3.w == 5 && tank.paw == plain.paw &&
+                  tank.prims.last?.info.x == Part.neck.rawValue &&
+                  tank.prims.dropFirst(2).dropLast().elementsEqual(plain.prims.dropFirst(2)) { $0.a == $1.a && $0.b == $1.b && $0.info == $1.info })
+            printed.wearColor = "9CB6DE"
+            check("Printed vest saves its lilac colour independently", tank.u.acc == NSColorCache.rgba("B19FC9") &&
+                  rig(printed).u.acc == NSColorCache.rgba("9CB6DE") && printed.fleeceColor == vest.wearColor &&
+                  printed.colorblockColor == jacket.wearColor && (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(printed))) == printed)
+            var cami = printed; cami.accessory = .stripedCami
+            let straps = rig(cami)
+            check("Striped cami leaves the legs and pointer in place", straps.u.p3.w == 6 && straps.paw == plain.paw &&
+                  straps.prims.last?.info.x == Part.neck.rawValue &&
+                  straps.prims.dropFirst(2).dropLast().elementsEqual(plain.prims.dropFirst(2)) { $0.a == $1.a && $0.b == $1.b && $0.info == $1.info })
+            cami.wearColor = "8AB5A7"
+            check("Striped cami saves its pink colour independently", straps.u.acc == NSColorCache.rgba("F5B3AC") &&
+                  rig(cami).u.acc == NSColorCache.rgba("8AB5A7") && cami.printedVestColor == printed.wearColor &&
+                  cami.accessoryColor == copy.accessoryColor && (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(cami))) == cami)
+            var mint = cami; mint.accessory = .mintSweatshirt
+            let sweatshirt = rig(mint)
+            let cuffs = sweatshirt.prims.indices.filter { sweatshirt.prims[$0].info.x == Part.forelow.rawValue }
+            check("Mint sweatshirt has two sleeves and no harness", sweatshirt.u.p3.w == 7 && sweatshirt.paw == plain.paw &&
+                  sweatshirt.prims.count == plain.prims.count && cuffs.count == 2 && cuffs.allSatisfy {
+                      let arm = sweatshirt.prims[$0 - 1], cuff = sweatshirt.prims[$0]
+                      return arm.info.x == Part.foreleg.rawValue && arm.b == cuff.a &&
+                             cuff.a.w > plain.prims[$0].a.w && cuff.b == plain.prims[$0].b
+                  })
+            mint.wearColor = "EBBECD"
+            check("Mint sweatshirt saves its green colour independently", sweatshirt.u.acc == NSColorCache.rgba("D5E9C6") &&
+                  rig(mint).u.acc == NSColorCache.rgba("EBBECD") && mint.camiColor == cami.wearColor &&
+                  mint.accessoryColor == copy.accessoryColor && (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(mint))) == mint)
+            var anchor = mint; anchor.accessory = .anchorSweatshirt
+            let nautical = rig(anchor)
+            check("Anchor sweatshirt keeps the sleeves and has no neck warmer", nautical.u.p3.w == 8 && nautical.paw == plain.paw &&
+                  nautical.prims.elementsEqual(sweatshirt.prims) { $0.a == $1.a && $0.b == $1.b && $0.info == $1.info })
+            anchor.wearColor = "A4BECC"
+            check("Anchor sweatshirt saves its ivory colour independently", nautical.u.acc == NSColorCache.rgba("F6E8D4") &&
+                  rig(anchor).u.acc == NSColorCache.rgba("A4BECC") && anchor.sweatshirtColor == mint.wearColor &&
+                  anchor.accessoryColor == copy.accessoryColor && (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(anchor))) == anchor)
+            jacket.accessory = .jacket
+            check("Switching back restores the varsity jacket", rig(jacket).u.acc == dressed.u.acc)
             var blue = copy; blue.fur = "D0A777"; blue.selectPattern(.blueAby)
             let blueRig = rig(blue)
             check("Blue Abyssinian keeps Songsong's shape", blueRig.u.p1.x == 9 && blue.fur == "A78161" && blue.fur2 == "4C525D" &&

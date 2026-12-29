@@ -351,7 +351,7 @@ sealed class Studio : Window
         else if (open == 3)
         {
             Pick(L("edit.wearing"), Skin.AccessoryLabels, x => Array.IndexOf(Skin.Accessories, x.accessory), (x, i) => x.accessory = Skin.Accessories[i]);
-            if (s.accessory != Accessory.none) Tint(L("edit.itsColour"), x => x.accessoryColor, (x, v) => x.accessoryColor = v);
+            if (s.accessory != Accessory.none) Tint(L("edit.itsColour"), x => x.WearColor, (x, v) => x.WearColor = v);
         }
         else
         {

@@ -7,7 +7,7 @@ using System.Reflection;
 // Member names match the Mac app's styles.json, so styles can be shared between the two.
 enum Animal { cat, fox, bunny, bear, dog, picture }
 enum Pattern { solid, tabby, tuxedo, patches, points, spots, suit = 6, hood = 7, lynx = 8, blueAby = 9 } // 6 and 7 are suit patterns
-enum Accessory { none, collar, bow, santa, cape, jacket }
+enum Accessory { none, collar, bow, santa, cape, jacket, fleeceVest, floralKnit, colorblockJacket, printedVest, stripedCami, mintSweatshirt, anchorSweatshirt }
 
 /// Everything that makes one character look different from another. Colours are "RRGGBB".
 sealed class Style
@@ -25,13 +25,40 @@ sealed class Style
     public string accent = "DB8050";
     public Accessory accessory = Accessory.jacket;
     public string accessoryColor = "C4C654";
+    public string fleeceColor, knitColor, colorblockColor, printedVestColor, camiColor, sweatshirtColor, anchorColor;
+    /// 每件新衣单独记色，保留原有配饰的颜色。
+    public string WearColor
+    {
+        get => accessory switch
+        {
+            Accessory.fleeceVest => fleeceColor ?? "BDA9D9",
+            Accessory.floralKnit => knitColor ?? "90BDDF",
+            Accessory.colorblockJacket => colorblockColor ?? "B2B54D",
+            Accessory.printedVest => printedVestColor ?? "B19FC9",
+            Accessory.stripedCami => camiColor ?? "F5B3AC",
+            Accessory.mintSweatshirt => sweatshirtColor ?? "D5E9C6",
+            Accessory.anchorSweatshirt => anchorColor ?? "F6E8D4",
+            _ => accessoryColor
+        };
+        set
+        {
+            if (accessory == Accessory.fleeceVest) fleeceColor = value;
+            else if (accessory == Accessory.floralKnit) knitColor = value;
+            else if (accessory == Accessory.colorblockJacket) colorblockColor = value;
+            else if (accessory == Accessory.printedVest) printedVestColor = value;
+            else if (accessory == Accessory.stripedCami) camiColor = value;
+            else if (accessory == Accessory.mintSweatshirt) sweatshirtColor = value;
+            else if (accessory == Accessory.anchorSweatshirt) anchorColor = value;
+            else accessoryColor = value;
+        }
+    }
     public float chub = 1.07f, head = 0.96f, ears = 0.82f, tail = 0.87f, fluff = 2.9f;
     public string word = "MEOW!", emoji = "\U0001F438", imageFile = null;
 
     public static string[] AnimalLabels => Enum.GetNames(typeof(Animal)).Select(n => Lang.L("animal." + n)).ToArray();
     public static readonly Pattern[] Patterns = { Pattern.solid, Pattern.tabby, Pattern.tuxedo, Pattern.patches, Pattern.points, Pattern.spots, Pattern.lynx, Pattern.blueAby };
     public static string[] PatternLabels => Patterns.Select(n => Lang.L("pattern." + n)).ToArray();
-    public static readonly Accessory[] Accessories = { Accessory.none, Accessory.collar, Accessory.bow, Accessory.santa, Accessory.jacket };
+    public static readonly Accessory[] Accessories = { Accessory.none, Accessory.collar, Accessory.bow, Accessory.santa, Accessory.jacket, Accessory.fleeceVest, Accessory.floralKnit, Accessory.colorblockJacket, Accessory.printedVest, Accessory.stripedCami, Accessory.mintSweatshirt, Accessory.anchorSweatshirt };
     public static string[] AccessoryLabels => Accessories.Select(n => Lang.L("wear." + n)).ToArray();
     public static string Word(Animal a) => new[] { "MEOW!", "YIP!", "SQUEAK!", "ROAR!", "WOOF!", "HEY!" }[(int)a];
 

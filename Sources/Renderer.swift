@@ -94,6 +94,13 @@ static float3 muzzleFur(float3 col, float x, float y, float aa) {
     return mix(col, cream, cover(hairs - .014, aa) * smoothstep(.25, .48, x));
 }
 
+\(garmentShader)
+\(printedVestShader)
+\(stripedCamiShader)
+\(mintSweatshirtShader)
+\(anchorSweatshirtShader)
+\(sweatshirtShader)
+
 static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
@@ -155,6 +162,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float3 hv = float3(hq, sqrt(max(hh, 0.0)));
     float f = dot(hv, vF), l = dot(hv, vL), uu = dot(hv, vU);
     bool isHead = part == 2 || part == 12;
+    bool colorblock = u.p3.w == 4;
     bool suit = pat == 6 || pat == 7;
 
     float3 col = u.fur.rgb; float m = 0;
@@ -247,7 +255,39 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         }
     } else if (part == 10) col = u.acc.rgb * mix(.86, 1.0, clamp(nrm.y + .7, 0.0, 1.0));
     else if (part == 11) col = float3(.985, .98, .96) * mix(.9, 1.0, clamp(nrm.y + .8, 0.0, 1.0));
-    else if (part == 13) col = float3(.59, .36, .21) * (.56 + .44 * smoothstep(.5, .75, nrm.z) + .14 * nrm.y);
+    else if (part == 13 && colorblock) {
+        float rim = cover(abs(nrm.z - .59) - .085, .22 + aa * .2);
+        col = float3(.54, .347, .175) * (.46 + .57 * smoothstep(.35, .75, nrm.z) + nrm.y * .24);
+        col += float3(.58, .43, .24) * rim * (.58 + .50 * nrm.y);
+    } else if (part == 13) col = float3(.59, .36, .21) * (.56 + .44 * smoothstep(.5, .75, nrm.z) + .14 * nrm.y);
+
+    bool clothed = (u.p3.w >= 2 && part <= 1) || (colorblock && part == 10);
+    bool sweatshirt = u.p3.w == 7 || u.p3.w == 8;
+    float3 pos = float3(p, best > -9e3 ? best : mix(w.a.z, w.b.z, wt));
+    if (clothed) {
+        GarmentFit fit = fitGarment(pos, pr[0], pr[1], aa);
+        if (u.p3.w == 2) col = fleeceVest(col, u.acc.rgb, fit, aa);
+        else if (u.p3.w == 3) col = floralKnit(col, u.acc.rgb, fit, aa);
+        else if (colorblock) col = colorblockBody(col, u.acc.rgb, fit, aa);
+        else if (u.p3.w == 5) col = printedVest(col, u.acc.rgb, fit);
+        else if (u.p3.w == 6) col = stripedCami(col, u.acc.rgb, fit);
+        else if (sweatshirt) {
+            float neckTilt = dot(normalize(pr[1].b.xyz - pr[0].b.xyz), pr[0].up.xyz);
+            col = sweatshirtBody(col, u.acc.rgb, fit, neckTilt, u.p3.w == 8);
+        }
+    } else if ((u.p3.w == 3 || colorblock || sweatshirt) && (part == 3 || part == 4)) {
+        // 每条前腿依次存放上臂和下臂，短袖沿上臂定位，夹克和卫衣沿下臂定位。
+        int upper = part == 3 ? win : win - 1;
+        SleeveFit fit = fitSleeve(pos, pr[u.p3.w == 3 ? upper : upper + 1], pr[0]);
+        if (u.p3.w == 3) col = knitSleeve(col, u.acc.rgb, fit, aa);
+        else if (colorblock) col = colorblockSleeve(col, u.acc.rgb, fit, aa);
+        else {
+            col = sweatshirtSleeve(col, u.acc.rgb, fit, aa);
+            // 罗纹沿袖筒受光，避免肘部接缝在袖口上投出第二道暗边。
+            float cuff = smoothstep(-.10, .18, fit.along) * (1 - smoothstep(.62, .72, fit.along));
+            nrm.z = mix(nrm.z, fit.normal.z, cuff);
+        }
+    }
 
     // Gently darker towards the ground, which gives light coats some volume
     col *= mix(float3(.945, .925, .90), float3(1), smoothstep(-3.0, -.6, (p.y - u.headC.y) / u.headC.w));
@@ -256,7 +296,9 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     if (!isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = mix(col, u.line.rgb, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
     if (part < 8 && !isHead && legZ + 2 > best && dl < 2) col = mix(col, u.line.rgb, cover(abs(dl - .4) - .25, aa) * .55);
     if (lynx) {
-        col *= .82 + .18 * smoothstep(.0, .65, nrm.z);
+        float roundness = smoothstep(.0, .65, nrm.z);
+        if (clothed) roundness = mix(roundness, smoothstep(0.0, 4.0, -D), .60);
+        col *= .82 + .18 * roundness;
         if (part == 4 || part == 6 || part == 7) col *= .78 + .22 * smoothstep(.34, .77, nrm.z);
         if (isHead) col = mix(col, u.fur2.rgb * .62, cover(-dh - .85, aa) * smoothstep(.32, .75, -uu));
         col = mix(col, u.fur2.rgb * .65, cover(-D - min(1.05, u.p1.y * .5), aa));

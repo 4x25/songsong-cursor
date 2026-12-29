@@ -17,7 +17,7 @@ struct Uniforms
     public V4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, line, inner, acc;
     public V4 p1;       // pattern, outline width, eye mode, eye open
     public V4 p2;       // mouth, spinner (-1 = none), nose, eye size
-    public V4 p3;       // shadow alpha, pupil size, animal, jacket
+    public V4 p3;       // shadow alpha, pupil size, animal, garment (1 varsity, 2 fleece, 3 knit, 4 colorblock, 5 print, 6 cami, 7 mint, 8 anchor)
 }
 enum Part { body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, button }
 
@@ -64,10 +64,9 @@ sealed class Rig
         V3 wa = World(a), wb = World(b); V2 ga = Ground(wa), gb = Ground(wb);
         o.prims.Add(new Prim { a = new V4(Proj(wa), ra), b = new V4(Proj(wb), rb), sh = new V4(ga.x, ga.y, gb.x, gb.y), up = new V4(ViewDir(up ?? new V3(0, 0, 1)), k), info = new V4((float)part, t0, t1, side) });
     }
-    void Leg(V3 root, V3 paw, bool front, bool jacket = false)
+    void Leg(V3 root, V3 paw, bool front, float pad = 0)
     {
         var knee = V3.Mix(root, paw, 0.52f) + new V3(front ? -2 : 4, 0, 0); var foot = paw + new V3(3.2f, 0, 0);
-        float pad = front && jacket ? 1.2f : 0;
         Add(root, front ? 8 + pad : 9.4f, knee, 6.7f + pad, front ? Part.foreleg : Part.hindleg, 6, t1: 0.5f);
         Add(knee, 6.7f + pad, paw, 6, front ? Part.forelow : Part.hindlow, 4, t0: 0.5f);
         Add(paw, 6.2f, foot, 6, Part.paw, 2);
@@ -82,8 +81,24 @@ sealed class Rig
         var axis = (pose.chest - pose.hip).Unit;
         var dorsal = (new V3(-axis.z, 0, axis.x) + new V3(0, 0, 0.001f)).Unit;
         float hr = pose.hipR * s.chub, cr = pose.chestR * s.chub;
-        bool lynx = s.animal == Animal.cat && (s.pattern == Pattern.lynx || s.pattern == Pattern.blueAby), jacket = s.accessory == Accessory.jacket;
-        Add(pose.hip, hr, pose.chest, cr, Part.body, 0, dorsal);
+        bool lynx = s.animal == Animal.cat && (s.pattern == Pattern.lynx || s.pattern == Pattern.blueAby);
+        bool colorblock = s.accessory == Accessory.colorblockJacket, jacket = s.accessory == Accessory.jacket || colorblock;
+        // 按款式指定着色器编号、肩部厚度和袖子厚度，无袖款保留原来的前腿。
+        (float garment, float padding, float sleeve) = s.accessory switch
+        {
+            Accessory.jacket => (1f, 0f, 1.2f),
+            Accessory.fleeceVest => (2f, 0.8f, 0f),
+            Accessory.floralKnit => (3f, 1.2f, 1.8f),
+            Accessory.colorblockJacket => (4f, 0.8f, 1.6f),
+            Accessory.printedVest => (5f, 0.8f, 0f),
+            Accessory.stripedCami => (6f, 0.5f, 0f),
+            Accessory.mintSweatshirt => (7f, 1.3f, 1.9f),
+            Accessory.anchorSweatshirt => (8f, 1.3f, 1.9f),
+            _ => (0f, 0f, 0f)
+        };
+        // 前两段分别是躯干和脖子，衣料着色时用它们定位领口和下摆。
+        float shoulderR = cr + padding;
+        Add(pose.hip, hr, pose.chest, shoulderR, Part.body, 0, dorsal);
 
         // Head frame
         float roll = pose.headRoll - (lynx ? 0.07f : 0);
@@ -91,7 +106,7 @@ sealed class Rig
         F = new V3(cyaw * cp, syaw * cp, sp); V3 L0 = new V3(-syaw, cyaw, 0), U0 = V3.Cross(F, L0);
         L = L0 * cr2 + U0 * sr; U = U0 * cr2 - L0 * sr; hs = s.head * 1.1f;
         var neckEnd = V3.Mix(pose.chest, pose.head, 0.6f);
-        Add(pose.chest, cr * 0.92f, neckEnd, 13 * hs, Part.neck, 9, dorsal);
+        Add(pose.chest, padding > 0 ? shoulderR : cr * 0.92f, neckEnd, 13 * hs + padding, Part.neck, 9, dorsal);
         float R = 19 * hs;
         Add(H(-1.5f, 0, 2), 18 * hs, H(3, 0, -3), 16 * hs, Part.head, 8, U);
         bool fox = s.animal == Animal.fox;
@@ -136,8 +151,8 @@ sealed class Rig
             }
         }
 
-        float shoulder = jacket ? 10 : 6;
-        Leg(pose.chest + new V3(0, shoulder, -3), pose.fl, true, jacket); Leg(pose.chest + new V3(0, -shoulder, -3), pose.fr, true, jacket);
+        float shoulder = sleeve > 0 ? 10 : 6;
+        Leg(pose.chest + new V3(0, shoulder, -3), pose.fl, true, sleeve); Leg(pose.chest + new V3(0, -shoulder, -3), pose.fr, true, sleeve);
         Leg(pose.hip + new V3(-1, 7, -3), pose.hl, false); Leg(pose.hip + new V3(-1, -7, -3), pose.hr, false);
 
         // Tail
@@ -166,20 +181,42 @@ sealed class Rig
         }
 
         // Accessories
-        if (s.accessory == Accessory.collar || s.accessory == Accessory.bow || jacket)
+        if (s.accessory == Accessory.printedVest || s.accessory == Accessory.stripedCami)
+        {
+            // 胸片从两肩向前腿之间收窄，趴下时随胸部高度缩短。
+            float drop = min(13, max(3, pose.chest.z - 11));
+            var bib = pose.chest + new V3(cr * 0.56f, 0, -drop);
+            Add(pose.chest + new V3(cr * 0.43f, 0, -2), cr * 0.62f, bib, cr * 0.39f, Part.neck, 2, dorsal);
+        }
+        else if (s.accessory == Accessory.collar || s.accessory == Accessory.bow || jacket)
         {
             V3 n = V3.Mix(pose.chest, pose.head, jacket ? 0.30f : 0.42f), f = (pose.head - pose.chest).Unit, fw = (new V3(f.z, 0, -f.x) + new V3(0.001f, 0, 0)).Unit;
             float r = 12.6f * max(s.chub, hs); var prev = n + fw * (r * 0.9f);
-            float band = jacket ? 3.8f : 2.6f;
-            for (int i = 1; i <= 10; i++) { float a = i / 10f * 2 * PI; var q = n + (fw * (cos(a) * 0.9f) + new V3(0, 1, 0) * sin(a)) * r; Add(prev, band, q, band, Part.acc, 0); prev = q; }
+            float band = colorblock ? 4.5f : jacket ? 3.8f : 2.6f;
+            for (int i = 1; i <= 10; i++)
+            {
+                float a = i / 10f * 2 * PI;
+                // 后领贴着颈部，低头时不会压住背上的贴布。
+                float depth = colorblock ? max(-0.22f, cos(a)) : cos(a);
+                var q = n + (fw * (depth * 0.9f) + new V3(0, 1, 0) * sin(a)) * r;
+                Add(prev, band, q, band, Part.acc, 0); prev = q;
+            }
             var c = n + fw * (r + 2.5f) - f;
             if (jacket)
             {
-                var top = n + fw * (r * 0.9f + band); float drop = min(14, max(3, pose.chest.z - 10));
+                // 两袖之间的门襟，第一颗按扣贴着立领，其余沿前襟弧度排列。
+                var top = n + fw * (r * 0.9f + band); float drop = min(colorblock ? 16 : 14, max(3, pose.chest.z - 10));
                 var bottom = pose.chest + new V3(cr - 3, 0, -drop);
                 Add(top - new V3(11, 0, 3), 11.5f, bottom - new V3(8, 0, 0), 8.5f, Part.neck, 3, new V3(0, 1, 0), side: 1);
-                foreach (var snap in new[] { top + f, V3.Mix(top, bottom, 0.5f) + new V3(1.5f, 0, 0), bottom })
-                    Add(snap, 1.9f, snap, 1.9f, Part.button, 0);
+                int intervals = colorblock ? 3 : 2;
+                float snapR = colorblock ? min(1.68f, (top - bottom).Length * 0.09f) : 1.9f;
+                for (int i = 0; i <= intervals; i++)
+                {
+                    float t = (float)i / intervals;
+                    var lift = new V3(6, 0, colorblock ? 4 : 0) * t * (1 - t);
+                    var snap = i == 0 ? top + f : V3.Mix(top, bottom, t) + lift;
+                    Add(snap, snapR, snap, snapR, Part.button, 0);
+                }
             }
             else if (s.accessory == Accessory.collar) Add(c - f * 2.5f, 4, c - f * 3, 4, Part.white, 0);
             else
@@ -211,11 +248,11 @@ sealed class Rig
             o.u.fur2 = new V4(V3.Mix(darkFur, slate, 0.10f), 1);
         }
         o.u.eye = Style.Vec(s.eye); o.u.pupil = Style.Vec(s.pupil);
-        o.u.outline = Style.Vec(s.outline); o.u.inner = Style.Vec(s.inner); o.u.acc = Style.Vec(s.accessoryColor);
+        o.u.outline = Style.Vec(s.outline); o.u.inner = Style.Vec(s.inner); o.u.acc = Style.Vec(s.WearColor);
         o.u.line = new V4(Line(fur.x), Line(fur.y), Line(fur.z), 1);
         o.u.p1 = new V4((int)s.pattern, 3.4f * s.outlineWidth, (int)eyes, pose.eyeOpen);
         o.u.p2 = new V4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize);
-        o.u.p3 = new V4(0.17f * shadow, s.pupilSize, (int)s.animal, jacket ? 1 : 0);
+        o.u.p3 = new V4(0.17f * shadow, s.pupilSize, (int)s.animal, garment);
         o.u.view.z = o.prims.Count; o.u.view.w = time;
         o.head = new V2(hc.x, hc.y); o.earTop = new V2(hc.x, max(Flat(H(-4, 13, 38)).y, Flat(H(-4, -13, 38)).y));
         o.paw = Flat(V3.Mix(pose.fl, pose.fr, clamp01((pose.fr.x - pose.fl.x) / 12 + 0.5f)) + new V3(5, 0, -4));

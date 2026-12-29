@@ -25,7 +25,7 @@ enum Pattern: Int, Codable, CaseIterable, Identifiable {
 }
 
 enum Accessory: String, Codable, CaseIterable, Identifiable {
-    case none, collar, bow, santa, cape, jacket
+    case none, collar, bow, santa, cape, jacket, fleeceVest, floralKnit, colorblockJacket, printedVest, stripedCami, mintSweatshirt, anchorSweatshirt
     var id: String { rawValue }
     var label: String { L("wear.\(rawValue)") }
 }
@@ -50,6 +50,35 @@ struct Style: Codable, Identifiable, Equatable {
     var accent = "DB8050"
     var accessory = Accessory.jacket
     var accessoryColor = "C4C654"
+    var fleeceColor: String?, knitColor: String?, colorblockColor: String?, printedVestColor: String?
+    var camiColor: String?, sweatshirtColor: String?, anchorColor: String?
+    /// 每件新衣单独记色，保留原有配饰的颜色。
+    var wearColor: String {
+        get {
+            switch accessory {
+            case .fleeceVest: return fleeceColor ?? "BDA9D9"
+            case .floralKnit: return knitColor ?? "90BDDF"
+            case .colorblockJacket: return colorblockColor ?? "B2B54D"
+            case .printedVest: return printedVestColor ?? "B19FC9"
+            case .stripedCami: return camiColor ?? "F5B3AC"
+            case .mintSweatshirt: return sweatshirtColor ?? "D5E9C6"
+            case .anchorSweatshirt: return anchorColor ?? "F6E8D4"
+            default: return accessoryColor
+            }
+        }
+        set {
+            switch accessory {
+            case .fleeceVest: fleeceColor = newValue
+            case .floralKnit: knitColor = newValue
+            case .colorblockJacket: colorblockColor = newValue
+            case .printedVest: printedVestColor = newValue
+            case .stripedCami: camiColor = newValue
+            case .mintSweatshirt: sweatshirtColor = newValue
+            case .anchorSweatshirt: anchorColor = newValue
+            default: accessoryColor = newValue
+            }
+        }
+    }
     var chub: Float = 1.07
     var head: Float = 0.96
     var ears: Float = 0.82

@@ -89,6 +89,628 @@ float3 muzzleFur(float3 col, float x, float y, float aa) {
     return lerp(col, cream, cover(hairs - .014, aa) * smoothstep(.25, .48, x));
 }
 
+struct GarmentFit {
+    float lateral, side, back, rise, front, along, span, edge;
+};
+
+GarmentFit fitGarment(float3 pos, Prim body, Prim neck, float aa) {
+    float radius = body.b.w;
+    float3 p = (pos - body.b.xyz) / radius;
+    float3 spine = body.b.xyz - body.a.xyz;
+    float3 along = normalize(spine), up = body.up.xyz;
+    float3 left = normalize(cross(up, along));
+    float3 lift = normalize(neck.b.xyz - body.b.xyz);
+    GarmentFit fit;
+    fit.lateral = dot(p, left); fit.side = abs(fit.lateral); fit.back = dot(p, up);
+    fit.rise = dot(p, lift); fit.front = dot(p, cross(left, lift));
+    fit.along = dot(p, along); fit.span = length(spine) / radius;
+    fit.edge = aa / radius;
+    return fit;
+}
+
+float3 fleeceVest(float3 fur, float3 tint, GarmentFit fit, float aa) {
+    float side = fit.side, back = fit.back, front = fit.front, rise = fit.rise, edge = fit.edge;
+
+    // 半高领只在正面开 V，下摆沿脊柱定位。各距离在布料内为正。
+    float collar = .56 + .31 * side + .78 * (1 - smoothstep(-.24, .46, front)) - rise;
+    float hem = fit.along + .965 * fit.span + .20 * back;
+    // 大开口绕过两条前腿，坐下时与下摆之间仍留出一圈布料。
+    float chest = rise + .40 - .55 * front - .29 * side * side;
+    float arm = lerp(front, fit.along, .44) + .63;
+    float opening = -smin(-chest, smin(arm, hem - .52, .62), .68);
+    float border = min(opening, hem);
+    float cloth = min(collar, border);
+
+    // 腰侧衣褶延伸到后背。短绒纹理跟随布料，缩小时淡出。
+    float fold = hem * (15.0 - 2.2 * back) + .90 * sin(back * 3.2 + hem);
+    float gathers = (1 - smoothstep(.20, 1.48, hem)) * smoothstep(.13, .28, hem);
+    float shade = .94 + .08 * back + gathers * (.076 * sin(fold) - .038 * cos(fold * 2));
+    float seam = (1 - smoothstep(.0, .028 + edge, side)) * smoothstep(.40, .82, front);
+    shade -= .11 * seam;
+    shade -= .058 * (1 - smoothstep(.0, .064, abs(collar - .17)));
+    float nap = hash(floor(float2(hem, rise + back - side) * 54)) - .5;
+    shade += .042 * nap * (1 - smoothstep(.24, .69, aa));
+
+    // 奶白色滚边沿领口、前胸开口和整个下摆内侧缝合。
+    float trim = min(collar / .09, border / .16);
+    float3 fabric = tint * (shade - .10 * (1 - smoothstep(1.0, 1.55, trim)));
+    float3 cream = float3(1, .952, .863) * (.89 + .11 * sin(trim * 3.14));
+    cream *= 1 - .08 * (1 - smoothstep(.0, .09 + edge, abs(trim - .78)));
+    fabric = lerp(fabric, cream, cover(trim - 1, edge * 8));
+    fur *= .80 + .20 * smoothstep(0.0, .10, -cloth);
+    return lerp(fur, fabric, cover(-cloth, edge));
+}
+
+// 针目随衣身铺开，在小尺寸鼠标上淡出细纹，保留清楚的提花。
+float knitStitch(float u, float v, float aa) {
+    float rib = abs(frac(u * 18) - .5);
+    return 1 + (.020 * cos(6.283 * rib) + .039 * sin(87 * v - 6.0 * rib)) * (1 - smoothstep(.25, .83, aa));
+}
+
+float3 floralKnit(float3 fur, float3 blue, GarmentFit fit, float aa) {
+    float3 ivory = float3(1, .953, .838), mint = float3(.62, .848, .817), pink = float3(1, .675, .755);
+    float edge = fit.edge;
+    float collar = .425 + .21 * fit.side * fit.side + .93 * (1 - smoothstep(-.35, .66, fit.front)) - fit.rise;
+    float hem = fit.along + .98 * fit.span + .20 * fit.back;
+    float cloth = min(collar, hem);
+    float angle = atan2(fit.side, .62 * (fit.front - fit.back));
+    float around = angle * (5 / 3.14159);
+    float across = frac(around + .5) - .5;
+    float drop = lerp(.31 - fit.along, collar, smoothstep(-.40, .65, fit.front));
+
+    // 肩部的薄荷绿人字纹，接一圈奶白花瓣和粉色花芯。
+    float stripe = abs(frac(drop * 4.0 - .84 * abs(across)) - .5);
+    float3 yoke = lerp(ivory, mint, cover(stripe - .265, 4 * edge));
+    float flowerRow = .47 + .47 * (1 - smoothstep(.05, .9, fit.front));
+    float3 fabric = lerp(yoke, blue, smoothstep(flowerRow - .45, flowerRow - .30, drop));
+    float dots = cover(abs(drop - flowerRow + .35) - .042, edge) * smoothstep(.05, .42, abs(across));
+    fabric = lerp(fabric, pink, dots * smoothstep(.59, .79, flowerRow));
+    float2 petal = float2(across, (drop - flowerRow) * 1.35);
+    float r = length(petal);
+    float flower = r - .354 - .082 * cos(5 * atan2(petal.x, petal.y));
+    fabric = lerp(fabric, ivory, cover(flower, 1.9 * edge));
+    fabric = lerp(fabric, pink, cover(r - .133, 1.50 * edge));
+
+    // 后背正中同色麻花，腰部收针，圆领和下摆用米白罗纹。
+    float cable = fit.side - .090 * abs(sin(hem * 8));
+    float braid = (.13 * (1 - smoothstep(.02, .12, abs(cable))) - .055 * (1 - smoothstep(.1, .23, fit.side))) * smoothstep(.65, .93, fit.back);
+    float folds = (1 - smoothstep(.20, 1.35, hem)) * sin(hem * 13 - fit.back * 2);
+    fabric *= (.94 + .07 * fit.back + .08 * folds + braid) * knitStitch(angle, drop, aa);
+    float betweenLegs = smoothstep(.22, .68, fit.front) * (1 - smoothstep(.0, .43, fit.side));
+    fabric *= 1 - .35 * betweenLegs * (1 - smoothstep(-1.10, -.44, fit.rise));
+    float rib = min(collar / .145, hem / .115);
+    float3 trim = ivory * (.88 + .08 * sin(3.14 * rib) + .043 * cos(angle * 60));
+    fabric = lerp(fabric, trim, cover(rib - 1, edge * 8));
+    return lerp(fur * (.80 + .20 * smoothstep(.0, .09, -cloth)), fabric, cover(-cloth, edge));
+}
+
+// 前腿上下两段共用一套坐标，肘部弯曲时花纹不在接缝处拉长。
+struct SleeveFit {
+    float along, angle;
+    float3 normal;
+};
+
+SleeveFit fitSleeve(float3 pos, Prim arm, Prim body) {
+    float3 axis = arm.b.xyz - arm.a.xyz, offset = pos - arm.a.xyz;
+    float3 left = normalize(cross(body.up.xyz, body.b.xyz - body.a.xyz));
+    float3 forward = normalize(cross(axis, left));
+    SleeveFit fit;
+    fit.along = dot(offset, axis) / max(dot(axis, axis), .001);
+    fit.normal = normalize(offset - axis * fit.along);
+    fit.angle = atan2(dot(fit.normal, left), dot(fit.normal, forward));
+    return fit;
+}
+
+float3 knitSleeve(float3 fur, float3 blue, SleeveFit fit, float aa) {
+    float3 ivory = float3(1, .953, .838), mint = float3(.64, .849, .823);
+    float t = fit.along, u = fit.angle * (3 / 3.14159);
+    float chevron = abs(frac(t * 2.70 - abs(frac(u) - .5) * .87) - .5);
+    float3 yarn = lerp(ivory, mint, cover(chevron - .205, aa * .22) * smoothstep(-.47, -.25, t));
+    float3 cuff = lerp(blue, float3(1, .726, .786), smoothstep(.22, .4, abs(frac(u * 2) - .5)));
+    yarn = lerp(yarn, cuff, cover(abs(t - .77) - .065, aa * .07));
+    yarn = lerp(yarn, ivory * (.94 + .05 * cos(u * 55)), smoothstep(.83, .86, t));
+    yarn *= (.79 + .21 * fit.normal.z) * knitStitch(u * .56, t, aa);
+    float end = t - 1.04;
+    float shadow = 1 - smoothstep(.0, .10, abs(end));
+    return lerp(fur, yarn, cover(end, aa * .08)) * (1 - .15 * shadow);
+}
+
+// 背后的绒布小恐龙。横向沿背部圆弧展开，纵向从腰往肩，脚朝下摆。
+float3 dinoPatch(float3 cloth, float3 green, float2 p, float edge) {
+    float3 ink = float3(.18, .115, .092), ivory = float3(1, .979, .893);
+    float3 yellow = float3(1, .799, .18);
+    float2 bud = p - float2(-1.325, .013);
+    float flower = length(bud) - .14 - .028 * cos(5 * atan2(bud.x, bud.y));
+    cloth = lerp(cloth, float3(1, .375, .115), cover(flower, edge));
+    cloth = lerp(cloth, yellow, cover(length(bud) - .06, edge));
+    float vine = abs(bud.y - .36 - .067 * sin(22 * bud.x)) - .029;
+    cloth = lerp(cloth, yellow, cover(max(vine, abs(bud.x - .13) - .39), edge));
+    if (abs(p.x) > 1 || abs(p.y) > .93) return cloth;
+
+    // 圆头的黄色背刺和外翻的小尾巴。
+    float spines = cone(p, float2(.46,.39), float2(.70,.48), .129, .068);
+    spines = min(spines, cone(p, float2(.57,.22), float2(.79,.19), .142, .085));
+    spines = min(spines, cone(p, float2(.55,.02), float2(.723,-.102), .136, .074));
+    cloth = lerp(cloth, yellow * (.90 + .14 * smoothstep(.0, .09, -spines)), cover(spines, edge));
+    float head = length((p - float2(.062,.22)) * float2(.78, 1)) - .453;
+    float snout = length(p - float2(-.365,.178)) - .302;
+    float body = length((p - float2(-.036,-.242)) * float2(.71, 1)) - .389;
+    float tail = cone(p, float2(.346,-.38), float2(.692,-.45), .161, .097);
+    float shape = smin(smin(head, snout, .119), smin(body, tail, .103), .195);
+    float seam = max(.018, edge * .33);
+    float relief = smoothstep(.0, .112, -shape);
+    float3 plush = green * (.79 + .197 * relief + .066 * p.y);
+    float belly = length((p - float2(-.16,-.296)) * float2(.86, 1)) - .198;
+    plush = lerp(plush, ivory * (.853 + .153 * smoothstep(.0, .062, -belly)), cover(belly, edge));
+
+    // 一对小眼睛、弯眉、粉色的嘴和一颗白色乳牙。
+    float2 face = float2(p.x + .116, p.y - .265 + .076 * p.x);
+    float2 eyes = float2(abs(face.x) - .146, face.y);
+    float eye = length(eyes * float2(1, .69)) - .038;
+    float brow = cone(eyes, float2(-.048,.123), float2(.052,.145), .013, .019);
+    plush = lerp(plush, ink, cover(min(eye, brow), edge));
+    float mouth = length(float2(max(abs(face.x) - .161, .0), face.y + .184 + .84 * face.x * face.x)) - .096;
+    plush = lerp(plush, ink, cover(mouth - seam, edge));
+    plush = lerp(plush, float3(1, .555, .559), cover(mouth + seam, edge));
+    float tooth = length((face - float2(.113,-.11)) * float2(1.05, .82)) - .046;
+    plush = lerp(plush, ivory, cover(max(tooth, mouth + seam), edge));
+    float highlight = length((p - float2(.36,.185)) * float2(.42, 1)) - .032;
+    plush = lerp(plush, ivory, .62 * cover(highlight, edge));
+    cloth *= .78 + .22 * smoothstep(.0, .089, shape);
+    cloth = lerp(cloth, ink, cover(shape - seam, edge));
+    cloth = lerp(cloth, plush, cover(shape + seam, edge));
+
+    // 小手和脚垫压在黑色包边上，内沿留一点绒布投影。
+    float hands = cone(p, float2(.341,-.081), float2(.29,-.275), .132, .121);
+    hands = min(hands, cone(p, float2(-.557,-.049), float2(-.683,-.235), .098, .103));
+    float feet = cone(p, float2(-.368,-.502), float2(-.465,-.657), .123, .115);
+    feet = min(feet, cone(p, float2(.134,-.546), float2(.16,-.713), .145, .121));
+    float pads = min(hands, feet);
+    cloth *= 1 - .54 * (1 - smoothstep(.014, .037 + edge, abs(pads)));
+    float3 pad = green * (.84 + .19 * smoothstep(.0, .098, -pads));
+    return lerp(cloth, pad, cover(pads + .009, edge));
+}
+
+// 领口和门襟共用脖子的坐标，避免立领转到侧面时被胸片截断。
+float3 colorblockBody(float3 fur, float3 green, GarmentFit fit, float aa) {
+    float hem = fit.along + .96 * fit.span + .21 * fit.back;
+    float angle = atan2(-fit.lateral, fit.back);
+    float edge = fit.edge;
+    float gathers = sin(hem * 16 + 1.5 * sin(angle * 4)) * (1 - smoothstep(.15, 1.18, hem));
+    float3 cloth = float3(1, .951, .835) * (.966 + .042 * fit.back + .059 * gathers);
+    float nap = hash(floor(float2(angle, hem) * 53)) - .5;
+    cloth *= 1 + .036 * nap * (1 - smoothstep(.24, .72, aa));
+    if (fit.back > -.26) {
+        float2 mark = float2(angle - .52, (fit.along / fit.span + .512) * 1.87);
+        cloth = dinoPatch(cloth, green, mark, 1.18 * edge);
+    }
+    float rib = hem / .16;
+    float3 ribbing = green * (.88 + .08 * sin(3.14 * rib) + .046 * cos(78 * angle));
+    cloth *= .80 + .20 * smoothstep(.16, .26, hem);
+    cloth = lerp(cloth, ribbing, cover(hem - .16, edge));
+
+    float neck = fit.rise - .208 - .04 * fit.side;
+    float collar = lerp(neck, fit.along - .025, smoothstep(.05, .84, fit.back));
+    float roll = .057 * sin(15 * collar) - .097 * (1 - smoothstep(.0, .043, abs(collar - .28)));
+    cloth *= .83 + .17 * smoothstep(.0, .085, abs(collar));
+    cloth = lerp(cloth, green * (.943 + roll + .031 * fit.back), cover(-collar, edge));
+    float seam = fit.lateral + .147;
+    float crease = .245 * (1 - smoothstep(.0, .043 + edge, abs(seam)));
+    float stitches = .075 * cover(abs(fit.side - .19) - .012, edge) * smoothstep(-.5, .3, sin(83 * fit.rise));
+    float front = smoothstep(.38, .79, fit.front);
+    cloth *= 1 + front * (.048 * cover(fit.side - .13, edge) - crease - stitches);
+    return lerp(fur * (.80 + .20 * smoothstep(.0, .09, -hem)), cloth, cover(-hem, edge));
+}
+
+float3 colorblockSleeve(float3 fur, float3 green, SleeveFit fit, float aa) {
+    float t = .485 + .50 * fit.along;
+    float cuff = t - .488;
+    float ribs = cos(36 * fit.angle) * (1 - smoothstep(.40, 1.0, aa));
+    float fold = sin(29 * t + fit.normal.x * 1.8) * smoothstep(.14, .45, t);
+    float3 sleeve = green * (.88 + .13 * fit.normal.z + .073 * fold);
+    float3 knit = green * (.85 + .054 * ribs + .097 * sin(23 * cuff));
+    sleeve = lerp(sleeve, knit, smoothstep(-.015, .008, cuff));
+    sleeve *= 1 - .14 * (1 - smoothstep(.0, .035, abs(cuff))) - .20 * smoothstep(.582, .629, t);
+    return lerp(sleeve, fur, cover(.625 - t, aa * .047));
+}
+
+// 布面小字按笔画距离抗锯齿，缩到鼠标大小后淡出，避免糊成一条线。
+float vestLetters(float2 p, float edge) {
+    float2 q = float2((p.x + .568) / .174, (p.y + .648) / .165);
+    if (q.x < 0 || q.x >= 7 || abs(q.y) > .75) return 0;
+    int i = int(q.x);
+    float x = frac(q.x) - .5, y = q.y;
+    float d;
+    if (i == 0) { // P
+        float bowl = abs(length(float2(max(x - .012, .0), y - .197)) - .23);
+        d = min(bowl, abs(x + .25));
+    } else if (i == 1) { // E
+        d = min(abs(x + .25), min(abs(abs(y) - .427), abs(y)));
+    } else if (i == 2) { // A
+        d = min(abs(abs(x) - .314 * (.5 - y)), max(abs(y + .115), abs(x) - .18));
+    } else if (i == 3) { // N
+        d = min(abs(abs(x) - .265), abs(x + .608 * y));
+    } else if (i == 4) { // U
+        d = abs(length(float2(x, min(y + .16, .0))) - .264);
+    } else if (i == 5) { // T
+        d = min(abs(x), abs(y - .427));
+    } else { // S
+        float2 arc = y > 0 ? float2(x, y) : -float2(x, y);
+        d = abs(length((arc - float2(.0, .216)) * float2(.84, 1)) - .216);
+        if (arc.x > .01 && arc.y < .19) d = 1;
+    }
+    d = max(d - .078, max(abs(x) - .33, abs(y) - .5));
+    return cover(d, edge / .165) * (1 - smoothstep(.04, .085, edge));
+}
+
+// 参考右侧的平面印花，黑线轮廓和色块共用同一条边界。
+float3 vestInk(float3 base, float3 fill, float dist, float edge) {
+    float stroke = max(.018, .32 * edge);
+    float3 ink = float3(.105, .085, .142);
+    return lerp(lerp(base, ink, cover(dist - stroke, edge)), fill, cover(dist + stroke, edge));
+}
+
+float3 vestPrint(float3 cloth, float2 p, float edge) {
+    float3 white = float3(1, .99, .983), ink = float3(.105, .085, .142);
+    float3 yellow = float3(1, .932, .612), blue = float3(.655, .829, .929);
+
+    // 小黄鸟的羽冠、尖喙和收起的翅膀。
+    float2 b = (p - float2(-.431, .385)) * .924;
+    float bird = length(b * float2(.93, 1)) - .159;
+    bird = min(bird, cone(b, float2(.069, .014), float2(.245, .082), .090, .018));
+    bird = min(bird, cone(b, float2(-.037, .08), float2(-.066, .302), .083, .014));
+    bird = min(bird, cone(b, float2(-.108, .055), float2(-.224, .245), .075, .012));
+    bird = min(bird, cone(b, float2(-.132, .027), float2(-.295, .138), .068, .009));
+    bird = smin(bird, cone(b, float2(-.125, -.241), float2(-.083, -.063), .13, .038), .045);
+    cloth = vestInk(cloth, yellow, bird, edge);
+    float dotEye = length((b - float2(.048, .045)) * float2(1, .62)) - .024;
+    float wing = cone(b, float2(-.154, -.232), float2(-.27, -.165), .055, .016);
+    cloth = lerp(cloth, ink, cover(dotEye, edge));
+    cloth = vestInk(cloth, yellow, wing, edge);
+
+    // 白色小狗，垂耳和黑鼻贴着浅紫底色。
+    float2 h = p - float2(.296, .510);
+    float head = length(h * float2(1, .93)) - .241;
+    float snout = length((h + float2(.204, .089)) * float2(.755, 1)) - .159;
+    float body = cone(h, float2(.04, -.233), float2(.104, -.700), .107, .270);
+    cloth = vestInk(cloth, white, body, edge);
+    float scarf = cone(h, float2(-.05, -.28), float2(.218, -.255), .047, .051);
+    cloth = vestInk(cloth, blue, scarf, edge);
+    float knot = cone(h, float2(-.058, -.288), float2(-.20, -.232), .024, .057);
+    knot = min(knot, cone(h, float2(-.071, -.31), float2(-.179, -.4), .021, .048));
+    cloth = vestInk(cloth, blue, knot, edge);
+    float paw = cone(h, float2(.116, -.544), float2(.011, -.664), .073, .083);
+    cloth = vestInk(cloth, white, paw, edge);
+    cloth = vestInk(cloth, white, smin(head, snout, .062), edge);
+    float ear = cone(h, float2(.171, .088), float2(.265, -.158), .072, .104);
+    float nose = length((h + float2(.412, .019)) * float2(.86, 1)) - .06;
+    float eye = length((h + float2(.11, -.016)) * float2(1, .52)) - .026;
+    float smile = max(abs(length(h + float2(.217, .035)) - .139) - .013, max(-h.x - .221, h.y + .082));
+    cloth = lerp(cloth, ink, cover(min(min(ear, nose), min(eye, smile)), edge));
+
+    // 蓝白彩蛋和下方的 PEANUTS 字样。
+    float ground = cone(p, float2(-.66, -.506), float2(.694, -.51), .018, .027);
+    cloth = lerp(cloth, float3(.946, .64, .701), cover(ground, edge));
+    float2 egg = p - float2(-.428, -.197);
+    float zigzag = abs(frac(egg.x * 5.75) - .5) * .19;
+    float band = abs(egg.y + .035 - zigzag);
+    float3 stripe = vestInk(white, blue, band - .068, edge);
+    cloth = vestInk(cloth, stripe, length(egg * float2(1 + .25 * egg.y, .855)) - .27, edge);
+    float2 egg2 = p - float2(-.036, -.329);
+    float rings = abs(egg2.y + .037 - 1.75 * egg2.x * egg2.x);
+    float3 stripes = vestInk(white, blue, abs(rings - .109) - .043, edge);
+    cloth = vestInk(cloth, stripes, length(egg2 * float2(1, .87)) - .19, edge);
+    return lerp(cloth, ink, vestLetters(p, edge));
+}
+
+float3 printedVest(float3 fur, float3 lilac, GarmentFit fit) {
+    float edge = fit.edge;
+    float angle = atan2(-fit.lateral, fit.back);
+    // 圆领在胸前下探，腹侧下摆略高，前腿开口沿两肩向内收。
+    float collar = .126 + .425 * fit.side * fit.side + .59 * (1 - smoothstep(-.18, .62, fit.front)) - fit.rise;
+    float hem = fit.along + .96 * fit.span + .32 * fit.back;
+    hem = min(hem, fit.rise + 1.002 + .41 * fit.side + smoothstep(-.72, .18, fit.back));
+    float across = lerp(fit.front, fit.along, .42);
+    float arm = length(float2(across - .082, .80 * (fit.rise + .742))) - .507;
+    float opening = -smin(-arm, fit.side - .41, .39);
+    float cloth = min(collar, min(hem, opening));
+    float3 fabric = lilac;
+    // 从背中线向小猫右侧量角度，沿脊柱长度缩放印花。
+    if (angle > .08 && angle < 2.04 && cloth > -edge) {
+        float2 printPos = float2(angle - 1.06, (fit.along / fit.span + .445) * 1.84);
+        fabric = vestPrint(fabric, printPos, edge);
+    }
+
+    // 保持衣身平整，只在领口、袖窿和下摆做同色收边。
+    fabric *= .86 + .14 * smoothstep(.0, .08, cloth);
+    fabric *= 1 - .10 * cover(abs(cloth - .084) - .012, edge);
+    float3 bare = lerp(fur, fur * float3(.889, .839, .82), cover(opening, edge));
+    return lerp(bare * (.80 + .2 * smoothstep(.0, .085, -cloth)), fabric, cover(-cloth, edge));
+}
+
+// 背片横条沿脊柱排列，绕到前胸后沿胸片往下排。
+float3 camiStripes(float3 pink, GarmentFit fit) {
+    float rows = 5.4 / (fit.span + .26);
+    float chest = smoothstep(.26, .74, fit.front);
+    float t = frac(lerp((.08 - fit.along) * rows, .31 - 2.22 * fit.rise, chest));
+    float blur = min(fit.edge * rows, .36);
+    float3 coral = pink * float3(.96, .77, .81);
+    float3 cloth = lerp(pink, float3(.725, .657, .615), cover(.18 - t, blur));
+    cloth = lerp(cloth, float3(.822, .623, .478), cover(.34 - t, blur));
+    cloth = lerp(cloth, float3(1, .967, .867), cover(.50 - t, blur));
+    cloth = lerp(cloth, coral, cover(.67 - t, blur));
+    cloth = lerp(cloth, pink, cover(.82 - t, blur));
+
+    // 细罗纹只在放大预览时可见。
+    float angle = atan2(fit.side, fit.back);
+    return cloth * (1 + .038 * cos(84 * angle) * (1 - smoothstep(.013, .042, fit.edge)));
+}
+
+float3 stripedCami(float3 fur, float3 pink, GarmentFit fit) {
+    float edge = fit.edge;
+    // 肩带按固定斜率从胸口延伸到肩头，只在领口和背片的连接处倒圆。
+    float strap = .50 * fit.side + .22 * fit.back + .035;
+    float neckline = .018 - smin(.0, -strap, .096) - fit.rise;
+    float collar = -smin(fit.along - .04, -neckline, .5);
+    float hem = fit.along + .94 * fit.span + .41 * fit.back;
+    hem = min(hem, fit.rise + 1.07 + .30 * fit.side + smoothstep(-.80, .15, fit.back));
+
+    // 袖窿上沿与领口平行，留下细肩带。前腿间收窄，往腹部再放开。
+    float across = lerp(fit.front, fit.along, .55);
+    float underarm = smin(across + .51, fit.rise + 1.10, .80);
+    underarm = smin(underarm, hem - .43 * fit.side * fit.side, .37);
+    float arm = smin(collar - .208, fit.side - .32, .345);
+    float opening = -smin(arm, underarm, .54);
+    float cloth = min(collar, min(hem, opening));
+    if (cloth < -max(.09, edge)) return fur;
+
+    float3 fabric = camiStripes(pink, fit);
+    float3 binding = float3(.715, .404, .183) * (.86 + .14 * smoothstep(.0, .055, cloth));
+    // 沿包边压两道浅色细线，缩小时淡出。
+    float stitches = cover(abs(abs(cloth - .074) - .017) - .004, edge);
+    binding = lerp(binding, float3(1, .855, .677), .34 * stitches * (1 - smoothstep(.022, .057, edge)));
+    fabric = lerp(fabric, binding, cover(cloth - .126, edge));
+    fur *= .80 + .20 * smoothstep(.0, .09, -cloth);
+    return lerp(fur, fabric, cover(-cloth, edge));
+}
+
+// 印花共用暖棕描边。缩到鼠标大小时保留轮廓。
+float3 sweatshirtInk(float3 base, float3 paint, float d, float edge) {
+    float stroke = max(.016, .31 * edge);
+    float3 ink = float3(.218, .131, .135);
+    base = lerp(base, ink, cover(d - stroke, edge));
+    return lerp(base, paint, cover(d + stroke, edge));
+}
+
+// 左右各一根辫子，发束交叠着向外收细，末端系珊瑚红蝴蝶结。
+float3 sweatshirtBraid(float3 cloth, float2 p, float edge) {
+    float3 brown = float3(.411, .242, .197), ribbon = float3(.946, .352, .315);
+    float tip = cone(p, float2(.775, -.284), float2(.904, -.374), .039, .081);
+    cloth = sweatshirtInk(cloth, brown, tip, edge);
+    for (int i = 0; i < 4; i++) {
+        float2 q = p - float2(.725 - .064 * i, -.208 + .112 * i);
+        float twist = (i == 0 || i == 2) ? .052 : -.052;
+        float r = .088 + .008 * i;
+        float lock = cone(q, float2(-twist, -.034), float2(twist, .055), r - .022, r);
+        cloth = sweatshirtInk(cloth, brown * (1 + twist * 2), lock, edge);
+    }
+    float2 tie = p - float2(.768, -.273);
+    float bow = cone(tie, float2(-.039, -.102), float2(.0, .0), .067, .029);
+    bow = min(bow, cone(tie, float2(.0, .0), float2(.064, .092), .029, .07));
+    cloth = sweatshirtInk(cloth, ribbon, bow, edge);
+    return lerp(cloth, float3(1, .773, .462), cover(length(tie) - .036, edge));
+}
+
+float3 sweatshirtGirl(float3 cloth, float2 p, float edge) {
+    float3 ink = float3(.218, .131, .135), hair = float3(.384, .218, .183);
+    float3 peach = float3(1, .846, .689), ivory = float3(1, .967, .84);
+    float3 yellow = float3(1, .828, .403), blue = float3(.247, .348, .63);
+    float2 q = float2(abs(p.x), p.y);
+    cloth = sweatshirtBraid(cloth, q, edge);
+
+    // 淡黄泡泡袖、蓝裙和两颗小纽扣。半身像底边收成缓弧。
+    float bottom = -.703 + .20 * q.x * q.x - q.y;
+    float blouse = cone(q, float2(.0, -.335), float2(.31, -.594), .147, .215);
+    cloth = sweatshirtInk(cloth, yellow, max(blouse, bottom), edge);
+    float dress = max(q.x - .327 + .12 * (q.y + .6), q.y + .471);
+    float strap = cone(q, float2(.24, -.33), float2(.237, -.522), .064, .075);
+    cloth = sweatshirtInk(cloth, blue, max(min(dress, strap), bottom), edge);
+    float button = length(q - float2(.233, -.506)) - .038;
+    cloth = lerp(cloth, yellow, cover(button, edge));
+    float collar = length((q - float2(.084, -.294)) * float2(.83, 1)) - .102;
+    cloth = sweatshirtInk(cloth, ivory, collar, edge);
+
+    // 脸颊、刘海和眉眼随头部微微侧倾。
+    float2 h = float2(p.x - .065 * (p.y - .16), p.y + .065 * p.x);
+    float2 face = float2(abs(h.x), h.y);
+    float cap = length((h - float2(0, .227)) * float2(.89, 1)) - .492;
+    cloth = sweatshirtInk(cloth, hair, cap, edge);
+    float ears = length(face - float2(.462, .064)) - .084;
+    cloth = sweatshirtInk(cloth, peach, ears, edge);
+    float cheeks = length((h - float2(.0, .103)) * float2(.829, 1)) - .39;
+    cloth = sweatshirtInk(cloth, peach, cheeks, edge);
+    float fringe = .225 + 1.3 * (h.x - .18) * (h.x - .18);
+    fringe = min(fringe, .246 + 2.28 * (h.x + .285) * (h.x + .285)) - h.y;
+    cloth = lerp(cloth, ink, cover(fringe - .012, edge) * cover(cheeks - .018, edge));
+    cloth = lerp(cloth, hair, cover(fringe + .005, edge) * cover(cheeks - .042, edge));
+    float shine = cone(h, float2(-.317, .46), float2(-.191, .534), .022, .031);
+    shine = min(shine, length(h - float2(-.109, .566)) - .024);
+    cloth = lerp(cloth, float3(.718, .428, .303), .76 * cover(shine, edge));
+    float blush = length((face - float2(.303, -.012)) * float2(.65, 1)) - .065;
+    cloth = lerp(cloth, float3(1, .51, .479), .84 * cover(blush, edge + .04));
+    float2 eye = face - float2(.189, .084);
+    float eyes = length(eye * float2(1, .724)) - .05;
+    float smile = max(abs(length(h - float2(.0, .008)) - .104) - .016, h.y + .046);
+    cloth = lerp(cloth, ink, cover(min(eyes, smile), edge));
+    float glint = length(eye - float2(.011, .026)) - .015;
+    return lerp(cloth, ivory, cover(glint, edge) * (1 - smoothstep(.022, .066, edge)));
+}
+
+// 顶部拱形 PACIFIC，放大时每个字母中间露出一条细线。
+float pacificTitle(float2 p, float edge) {
+    float u = p.x / .30 + 3.5;
+    float x = frac(u) - .5, y = (p.y - .701 + .159 * p.x * p.x) / .30;
+    if (u < 0 || u >= 7 || abs(y) > 1) return 0;
+    int i = int(u);
+    float d;
+    if (i == 0) { // P
+        float bowl = length(float2(max(x, .0), (y - .37) * .838)) - .272;
+        d = min(abs(x + .272), abs(bowl));
+    } else if (i == 1) { // A
+        d = min(abs(abs(x) - .211 * (.709 - y)), max(abs(y + .22), abs(x) - .136));
+    } else if (i == 2 || i == 6) { // C
+        d = abs(length(float2(x, max(.0, abs(y) - .416))) - .266);
+        d = max(d, min(x, .27 - abs(y)));
+    } else if (i == 4) { // F
+        d = min(abs(x + .262), max(-x - .262, min(abs(y - .691), max(abs(y - .048), x - .128))));
+    } else { // I
+        d = abs(x);
+    }
+    float outline = max(d - .123, max(abs(x) - .403, abs(y) - .811));
+    float inset = max(d - .023, max(abs(x) - .313, abs(y) - .722));
+    float fine = 1 - smoothstep(.022, .051, edge);
+    return cover(outline, edge / .30) * (1 - fine * .86 * cover(inset, edge / .30));
+}
+
+// 19 和 61 分列两侧。以背中线为对称轴，左边数字再上下翻转，9 和 6 共用字形。
+float anchorYear(float2 p, float edge) {
+    float x = abs(p.x) - .822, y = p.y + .055;
+    if (abs(x) > .27 || abs(y) > .236) return 0;
+    if (x > 0) {
+        x = p.x < 0 ? .25 - x : x;
+        float stem = abs(x - .125) - .052;
+        float flag = max(abs(y - .12 - .44 * (x - .073)) - .04, abs(x - .065) - .05);
+        return cover(max(min(stem, flag), abs(y) - .177), edge);
+    }
+    float2 q = float2(x + .136, p.x < 0 ? -y : y);
+    float outer = length(max(abs(q) - float2(.048, .112), .0)) - .066;
+    float hole = length(float2(q.x, max(abs(q.y + .068) - .015, .0))) - .037;
+    float cut = max(.037 - q.y, max(q.y - .109, -.038 - q.x));
+    return cover(max(outer, -min(hole, cut)), edge);
+}
+
+// 两行窄体字共用笔画，字形编号取自「OCEAN JOURNEYLB」的字符下标。
+float anchorLetter(float2 p, int i, float edge) {
+    float x = p.x, y = p.y;
+    float oval = abs(length(float2(x, max(.0, abs(y) - .256))) - .291);
+    float stem = abs(x + .292), d;
+    if (i == 0 || i == 7) d = oval; // O
+    else if (i == 1) d = max(oval, min(x, .205 - abs(y))); // C
+    else if (i == 2 || i == 11) d = min(stem, min(abs(abs(y) - .54), abs(y))); // E
+    else if (i == 3) d = min(abs(abs(x) - .292 * (.533 - y)), max(abs(y + .164), abs(x) - .21)); // A
+    else if (i == 4 || i == 10) d = min(abs(abs(x) - .29), abs(x + .556 * y)); // N
+    else if (i == 8) d = abs(length(float2(x, min(.0, y + .255))) - .29); // U
+    else if (i == 12) d = y < 0 ? abs(x) : abs(abs(x) - .585 * y); // Y
+    else if (i == 13) d = min(stem, abs(y + .54)); // L
+    else if (i == 14) d = min(stem, abs(length(float2(max(x, .0), abs(y) - .27)) - .27)); // B
+    else if (i == 6) { // J
+        d = abs(length(float2(x, min(.0, y + .255))) - .29);
+        d = max(d, min(-x, y + .22));
+    } else { // R
+        float bowl = abs(length(float2(max(x, .0), y - .268)) - .278);
+        d = min(stem, min(bowl, max(abs(x + .69 * y + .068), y)));
+    }
+    float stroke = max(.096, edge * .29);
+    return cover(max(d - stroke, max(abs(x) - .396, abs(y) - .632)), edge);
+}
+
+float3 anchorPrint(float3 cloth, float angle, GarmentFit fit, float neckTilt) {
+    float top = .68 - .85 * neckTilt;
+    float height = clamp(top + .97 * fit.span - .20, 1.05, 2.24);
+    float2 p = float2(angle * 1.045, 1 + (fit.along - top) * 2 / height);
+    if (abs(p.x) > 1.14 || abs(p.y) > 1.07) return cloth;
+    float edge = fit.edge * 1.10;
+    float x = abs(p.x), y = p.y;
+    float ink = max(pacificTitle(p, edge), anchorYear(p, edge));
+
+    // 锚环、横杆、弧形锚爪和两颗四角星。
+    float ring = abs(length(p - float2(.0, .291)) - .091) - .035;
+    float stock = length(float2(max(.0, x - .287), y - .113)) - .036;
+    stock = min(stock, length(float2(x - .283, y - .113)) - .055);
+    float shank = max(x - .047, abs(y + .183) - .369);
+    float arc = max(abs(length(p - float2(.0, .015)) - .523) - .043, y + .279);
+    float fluke = max(abs(x - .463 + .42 * (y + .277)) - .787 * (-y - .175), -y - .342);
+    float anchor = min(min(ring, stock), min(shank, min(arc, fluke)));
+    float star = abs(x - .842) + abs(y - .217) - .084;
+    float waves = abs(y + .436 + .024 * sin(19 * p.x));
+    waves = max(min(waves, abs(waves - .118)) - .024, x - .974);
+    // 下两道波浪在锚底两侧收住，避免留下零碎线段。
+    waves = max(waves, min(.226 - x, -.38 - y));
+    float water = cover(waves, edge) * (1 - cover(anchor - .041, edge));
+    ink = max(ink, max(water, cover(min(star, anchor), edge)));
+
+    // 两行小字随缩放淡出，鼠标尺寸保留锚和年份。
+    float fine = 1 - smoothstep(.052, .112, edge);
+    if (abs(y + .07) < .126 && x < .368) {
+        float u = p.x / .184 + 2;
+        int n = int(u);
+        int glyph = n == 0 ? 1 : n == 1 ? 13 : n == 2 ? 8 : 14;
+        float mark = anchorLetter(float2(frac(u) - .5, (y + .07) / .167), glyph, edge / .17);
+        ink = lerp(ink, mark, fine);
+    }
+    float baseline = y + .823 - .134 * x * x;
+    if (abs(baseline) < .135 && x < .9685) {
+        float u = p.x / .149 + 6.5;
+        int i = int(u);
+        if (i != 5) {
+            float mark = anchorLetter(float2(frac(u) - .5, baseline / .14), i, edge / .14);
+            ink = max(ink, mark * fine);
+        }
+    }
+    return lerp(cloth, float3(.055, .12, .236), ink);
+}
+
+// 同色罗纹横向围一圈，中心略亮，接缝处收紧。小尺寸时淡出细针纹。
+float sweatshirtRib(float t, float grooves, float detail) {
+    float roundness = sin(3.14159 * clamp(t, .0, 1.0));
+    return .855 + .096 * roundness + .042 * cos(grooves) * detail;
+}
+
+float3 sweatshirtBody(float3 fur, float3 tint, GarmentFit fit, float neckTilt, bool nautical) {
+    float edge = fit.edge;
+    float neck = (nautical ? .39 : .48) + .16 * fit.side * fit.side + .70 * (1 - smoothstep(-.27, .5, fit.front)) - fit.rise;
+    float hem = fit.along + .97 * fit.span + .21 * fit.back;
+    float cloth = min(hem, neck);
+    float angle = atan2(-fit.lateral, fit.back);
+    float3 fabric = tint * (.985 + .014 * fit.back);
+    float chest = smoothstep(.32, .71, fit.front) * (1 - smoothstep(-.98, -.32, fit.rise));
+    fabric *= 1 - .12 * chest * (1 - smoothstep(.0, .35, fit.side));
+    if (nautical && abs(angle) < 1.38 && cloth > -edge) {
+        fabric = anchorPrint(fabric, angle, fit, neckTilt);
+    } else if (!nautical && abs(angle) < 1.14 && cloth > -edge) {
+        // 头顶跟随后领下缘，低头和坐起时保持间距。蜷身时缩短印花以避开腰边。
+        float top = .78 - .87 * neckTilt;
+        float height = clamp(.97 * fit.span + top - .27, .78, 1.30);
+        float2 p = float2(1.046 * angle, .72 + (fit.along - top) * 1.425 / height);
+        if (abs(p.y) < .82) fabric = sweatshirtGirl(fabric, p, edge * 1.1);
+    }
+
+    float detail = 1 - smoothstep(.024, .069, edge);
+    float hemWidth = nautical ? .212 : .26;
+    float waist = hem / hemWidth, collar = neck / (nautical ? .134 : .16);
+    float rib = min(waist, collar);
+    float turn = waist < collar ? angle : atan2(fit.side, fit.front);
+    float3 binding = tint * sweatshirtRib(rib, turn * 84, detail);
+    fabric *= .80 + .20 * smoothstep(1.0, 1.37, rib);
+    fabric += tint * .049 * cover(abs(hem - (hemWidth + .073)) - .042, edge * 2);
+    fabric = lerp(fabric, binding, cover(rib - 1, 5 * edge));
+    return lerp(fur * (.81 + .19 * smoothstep(.0, .084, -cloth)), fabric, cover(-cloth, edge));
+}
+
+float3 sweatshirtSleeve(float3 fur, float3 tint, SleeveFit fit, float aa) {
+    float t = fit.along;
+    float shade = .806 + .19 * fit.normal.z;
+    float3 fabric = tint * lerp(.965, shade, smoothstep(-.92, -.15, t));
+    float cuff = t - .263;
+    float detail = 1 - smoothstep(.37, .95, aa);
+    float3 binding = tint * sweatshirtRib(cuff / .36, 41 * fit.angle, detail);
+    fabric *= .81 + .19 * smoothstep(.0, .134, abs(cuff));
+    fabric = lerp(fabric, binding, cover(-cuff, aa * .078));
+    float end = cuff - .36;
+    fur *= .85 + .15 * smoothstep(.0, .09, end);
+    return lerp(fur, fabric, cover(end, aa * .078));
+}
+
 float4 shade(float2 at) {
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
@@ -150,6 +772,7 @@ float4 shade(float2 at) {
     float3 hv = float3(hq, sqrt(max(hh, 0.0)));
     float f = dot(hv, vF), l = dot(hv, vL), uu = dot(hv, vU);
     bool isHead = part == 2 || part == 12;
+    bool colorblock = u.p3.w == 4;
 
     float3 col = u.fur.rgb; float m = 0;
     if (part <= 9 || part == 12) {
@@ -228,7 +851,39 @@ float4 shade(float2 at) {
         }
     } else if (part == 10) col = u.acc.rgb * lerp(.86, 1.0, clamp(nrm.y + .7, 0.0, 1.0));
     else if (part == 11) col = float3(.985, .98, .96) * lerp(.9, 1.0, clamp(nrm.y + .8, 0.0, 1.0));
-    else if (part == 13) col = float3(.59, .36, .21) * (.56 + .44 * smoothstep(.5, .75, nrm.z) + .14 * nrm.y);
+    else if (part == 13 && colorblock) {
+        float rim = cover(abs(nrm.z - .59) - .085, .22 + aa * .2);
+        col = float3(.54, .347, .175) * (.46 + .57 * smoothstep(.35, .75, nrm.z) + nrm.y * .24);
+        col += float3(.58, .43, .24) * rim * (.58 + .50 * nrm.y);
+    } else if (part == 13) col = float3(.59, .36, .21) * (.56 + .44 * smoothstep(.5, .75, nrm.z) + .14 * nrm.y);
+
+    bool clothed = (u.p3.w >= 2 && part <= 1) || (colorblock && part == 10);
+    bool sweatshirt = u.p3.w == 7 || u.p3.w == 8;
+    float3 pos = float3(p, best > -9e3 ? best : lerp(w.a.z, w.b.z, wt));
+    if (clothed) {
+        GarmentFit fit = fitGarment(pos, pr[0], pr[1], aa);
+        if (u.p3.w == 2) col = fleeceVest(col, u.acc.rgb, fit, aa);
+        else if (u.p3.w == 3) col = floralKnit(col, u.acc.rgb, fit, aa);
+        else if (colorblock) col = colorblockBody(col, u.acc.rgb, fit, aa);
+        else if (u.p3.w == 5) col = printedVest(col, u.acc.rgb, fit);
+        else if (u.p3.w == 6) col = stripedCami(col, u.acc.rgb, fit);
+        else if (sweatshirt) {
+            float neckTilt = dot(normalize(pr[1].b.xyz - pr[0].b.xyz), pr[0].up.xyz);
+            col = sweatshirtBody(col, u.acc.rgb, fit, neckTilt, u.p3.w == 8);
+        }
+    } else if ((u.p3.w == 3 || colorblock || sweatshirt) && (part == 3 || part == 4)) {
+        // 每条前腿依次存放上臂和下臂，短袖沿上臂定位，夹克和卫衣沿下臂定位。
+        int upper = part == 3 ? win : win - 1;
+        SleeveFit fit = fitSleeve(pos, pr[u.p3.w == 3 ? upper : upper + 1], pr[0]);
+        if (u.p3.w == 3) col = knitSleeve(col, u.acc.rgb, fit, aa);
+        else if (colorblock) col = colorblockSleeve(col, u.acc.rgb, fit, aa);
+        else {
+            col = sweatshirtSleeve(col, u.acc.rgb, fit, aa);
+            // 罗纹沿袖筒受光，避免肘部接缝在袖口上投出第二道暗边。
+            float cuff = smoothstep(-.10, .18, fit.along) * (1 - smoothstep(.62, .72, fit.along));
+            nrm.z = lerp(nrm.z, fit.normal.z, cuff);
+        }
+    }
 
     // Gently darker towards the ground, which gives light coats some volume
     col *= lerp(float3(.945, .925, .90), ((float3)(1)), smoothstep(-3.0, -.6, (p.y - u.headC.y) / u.headC.w));
@@ -237,7 +892,9 @@ float4 shade(float2 at) {
     if (!isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = lerp(col, u.lineC.rgb, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
     if (part < 8 && !isHead && legZ + 2 > best && dl < 2) col = lerp(col, u.lineC.rgb, cover(abs(dl - .4) - .25, aa) * .55);
     if (lynx) {
-        col *= .82 + .18 * smoothstep(.0, .65, nrm.z);
+        float roundness = smoothstep(.0, .65, nrm.z);
+        if (clothed) roundness = lerp(roundness, smoothstep(0.0, 4.0, -D), .60);
+        col *= .82 + .18 * roundness;
         if (part == 4 || part == 6 || part == 7) col *= .78 + .22 * smoothstep(.34, .77, nrm.z);
         if (isHead) col = lerp(col, u.fur2.rgb * .62, cover(-dh - .85, aa) * smoothstep(.32, .75, -uu));
         col = lerp(col, u.fur2.rgb * .65, cover(-D - min(1.05, u.p1.y * .5), aa));
