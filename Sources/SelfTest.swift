@@ -15,7 +15,10 @@ enum SelfTest {
 
         var f = fresh(); check("settles to idle", f.anim.act == .idle, f.anim.act.rawValue)
         let paw = projectGround(cos(f.anim.heading) * 33, sin(f.anim.heading) * 33)
-        check("paws rest on the pointer", hypot(f.pos.x + CGFloat(paw.x) * 0.72 - 500, f.pos.y + CGFloat(paw.y) * 0.72 - 501) < 2)
+        let clearance = f.pos.y + CGFloat(paw.y) * f.size - 500
+        check("paws leave room above the pointer", abs(f.pos.x + CGFloat(paw.x) * f.size - 500) < 2 && (12...16).contains(clearance), "\(clearance)")
+        _ = run(1, f) { _, i in var m = at(500, 600); m.left = true; m.leftClicks = i == 0 ? 1 : 0; return m }
+        check("turning upward keeps the feet clear of the pointer", f.pos.y - 600 > 12 && abs(f.pos.x - 500) < 2)
         for (n, x, y) in [("right", 900.0, 500.0), ("left", 100, 500), ("up", 500, 900), ("down", 500, 100)] {
             f = fresh(); let s = run(0.6, f) { _, _ in at(x, y) }
             check("runs \(n)", s.contains(.run)); check("catches up \(n)", hypot(f.pos.x - x, f.pos.y - y) < 45, "gap \(Int(f.gap))")
@@ -204,6 +207,8 @@ enum SelfTest {
                 check("the language is remembered", { _ = Model(); return Lang.now?.id == l?.id }()); let had = Lang.all.count; _ = try? Lang.add(u); check("adding it again replaces it", Lang.all.count == had)
                 try? FileManager.default.removeItem(at: Lang.folder); m.language = ""
                 check("yarn is the first design", m.look == .yarn); m.look = .parts; check("the chosen design is remembered", Model().look == .parts); m.look = .yarn
+                // --logictest 在应用启动前运行，创建状态栏图标前需要先初始化 AppKit。
+                _ = NSApplication.shared
                 var gone = 0; let bar = NSStatusBar.system.statusItem(withLength: 24); var p: MenuPanel? = bar.button.map { MenuPanel(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), under: $0) { gone += 1 } }
                 let z = p?.frame.size ?? .zero; check("the menu has a size and can take keys", z.width == 336 && z.height > 400 && z.height < 620 && p?.canBecomeKey == true, "\(z)")
                 p?.close(); p?.close(); check("the menu closes once", gone == 1, "\(gone)"); p = nil; NSStatusBar.system.removeStatusItem(bar)

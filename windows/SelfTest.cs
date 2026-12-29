@@ -22,7 +22,10 @@ static class SelfTest
     {
         var f = Fresh(); Check("settles to idle", f.anim.act == Act.idle, f.anim.act);
         var paw = Rig.ProjectGround(M.cos(f.anim.heading) * 33, M.sin(f.anim.heading) * 33);
-        Check("paws rest on the pointer", M.hypot(f.pos.x + paw.x * 0.72 - 500, f.pos.y + paw.y * 0.72 - 501) < 2);
+        double clearance = f.pos.y + paw.y * f.size - 500;
+        Check("paws leave room above the pointer", Math.Abs(f.pos.x + paw.x * f.size - 500) < 2 && clearance >= 12 && clearance <= 16, clearance);
+        Go(1, f, (t, i) => { var m = At(500, 600); m.left = true; m.leftClicks = i == 0 ? 1 : 0; return m; });
+        Check("turning upward keeps the feet clear of the pointer", f.pos.y - 600 > 12 && Math.Abs(f.pos.x - 500) < 2);
         foreach (var (n, x, y) in new[] { ("right", 900.0, 500.0), ("left", 100, 500), ("up", 500, 900), ("down", 500, 100) }) { f = Fresh(); var r = Go(0.6, f, (t, i) => At(x, y)); Check("runs " + n, r.Contains(Act.run)); Check("catches up " + n, M.hypot(f.pos.x - x, f.pos.y - y) < 45, f.gap); }
         foreach (var (n, a) in new[] { ("right", 0f), ("left", M.PI), ("up", M.PI / 2), ("down", -M.PI / 2) }) foreach (var v in new[] { 60.0, 150, 400 })
             { f = Fresh(); Go(1, f, (t, i) => At(500 + Math.Cos(a) * v * t, 500 + Math.Sin(a) * v * t)); Check($"faces {n} when going {n} at {v}", M.abs(M.wrapAngle(f.anim.heading - a)) < 0.3f, f.anim.heading); }
@@ -207,7 +210,11 @@ static class SelfTest
             return m;
         };
         o.watch = (t, s, f) => { frames++; seen.Add(f.anim.act); if (t > next) { next = t + 0.5; s.bmp.Save(Path.Combine(dir, $"frame{++n:00}.png"), ImageFormat.Png); } };
-        var w = System.Diagnostics.Stopwatch.StartNew(); o.Start(); Thread.Sleep(4800); Shot(Path.Combine(dir, "screen.png")); end.WaitOne(20000); double secs = w.Elapsed.TotalSeconds; o.Stop();
+        // 正常启动时托盘先画头像并初始化 Direct3D，单独记录这一步的耗时。
+        var w = System.Diagnostics.Stopwatch.StartNew();
+        using (var icon = Still.Head(model.Current, 32)) icon.Save(Path.Combine(dir, "startup.png"), ImageFormat.Png);
+        log.AppendLine($"First render took {w.Elapsed.TotalSeconds:0.00} s");
+        w.Restart(); o.Start(); Thread.Sleep(4800); Shot(Path.Combine(dir, "screen.png")); end.WaitOne(20000); double secs = w.Elapsed.TotalSeconds; o.Stop();
         Check("the cat runs on screen", o.failed == null && frames > 50, $"{frames} frames in {secs:0.0} s, software drawing: {Renderer.Shared.Software} {o.failed}");
         foreach (var a in new[] { Act.run, Act.leftPaw, Act.roll, Act.meow, Act.fall }) Check("shows " + a, seen.Contains(a));
 

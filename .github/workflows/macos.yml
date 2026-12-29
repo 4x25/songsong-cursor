@@ -11,8 +11,8 @@ permissions:
   contents: read
 jobs:
   build:
-    # Use the Intel pool for releases and fall back to arm64 on retry. Both build a universal app.
-    runs-on: ${{ github.ref_type == 'tag' && github.run_attempt == 1 && 'macos-26-intel' || 'macos-latest' }}
+    # main 和发布使用同一组构建机，两种架构都由 build.sh 编译。
+    runs-on: macos-26-intel
     timeout-minutes: 20
     env: { SONGSONG_CURSOR_DIR: '${{ github.workspace }}/ci/settings' }
     steps:
@@ -23,7 +23,7 @@ jobs:
         run: |
           APP="build/Songsong Cursor.app"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          lipo -archs "$APP/Contents/MacOS/SongsongCursor"
+          lipo "$APP/Contents/MacOS/SongsongCursor" -verify_arch arm64 x86_64
           unzip -tq build/Songsong-Cursor.zip
       - name: Test
         run: |

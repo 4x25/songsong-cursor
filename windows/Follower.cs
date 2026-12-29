@@ -58,7 +58,6 @@ sealed class Follower
         Act? shake = null;
         if (reversals.Count >= 5 && cooldown <= 0 && !m.left) { shake = reversals.Average(r => r.speed) > 1100 ? Act.fall : Act.purr; reversals.Clear(); cooldown = 3; }
 
-        // Where to look and stand: paws just behind the pointer.
         P2 to = new P2(m.p.x - pos.x, m.p.y - pos.y); double dist = hypot(to.x, to.y);
         var tail = trail ?? m.p; double px = m.p.x - tail.x, py = m.p.y - tail.y, leash = hypot(px, py), reachLeash = 12 * k;
         trail = tail;
@@ -80,8 +79,10 @@ sealed class Follower
             anim.turnRate += (now / (float)dt - anim.turnRate) * (float)(1 - Math.Exp(-20 * dt));
         }
         else anim.turnRate = 0;
-        var g = Rig.ProjectGround(cos(anim.heading) * 33, sin(anim.heading) * 33);
-        double ex = m.p.x - g.x * k - pos.x, ey = m.p.y - (g.y * k - 1) - pos.y, err = hypot(ex, ey), speed = 0;
+        // 给光标留出固定空隙，再按猫爪大小增加间距。转身朝上时也让光标落在脚下。
+        var paw = Rig.ProjectGround(cos(anim.heading) * 33, sin(anim.heading) * 33);
+        double clearance = 8 + 8 * k;
+        double ex = m.p.x - paw.x * k - pos.x, ey = m.p.y + Math.Abs(paw.y) * k + clearance - pos.y, err = hypot(ex, ey), speed = 0;
         gap = dist;
         // Busy spinning or purring: stay put, but glide along if the pointer leaves.
         double pullIn = locked ? Math.Max(0, 1 - 90 / Math.Max(err, 1)) : 1;

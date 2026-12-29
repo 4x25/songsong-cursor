@@ -6,6 +6,7 @@ APP="build/Songsong Cursor.app"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/Songsong.iconset
 # One app for Apple Silicon and Intel, macOS 14 and later.
+echo "Compiling Swift for arm64 and x86_64"
 pids=()
 for arch in arm64 x86_64; do
   swiftc -O -wmo -target $arch-apple-macos14.0 -o build/SongsongCursor-$arch Sources/*.swift & pids+=($!)
@@ -13,12 +14,11 @@ done
 for p in $pids; do wait $p; done
 lipo -create build/SongsongCursor-arm64 build/SongsongCursor-x86_64 -output "$APP/Contents/MacOS/SongsongCursor"
 
-for s in 16 32 128 256 512; do
-  "$APP/Contents/MacOS/SongsongCursor" --icon $s build/Songsong.iconset/icon_${s}x${s}.png &
-  "$APP/Contents/MacOS/SongsongCursor" --icon $((s*2)) build/Songsong.iconset/icon_${s}x${s}@2x.png &
-done
-wait
+echo "Swift build took ${SECONDS}s. Rendering the icon set"
+icon_start=$SECONDS
+"$APP/Contents/MacOS/SongsongCursor" --iconset build/Songsong.iconset
 iconutil -c icns -o "$APP/Contents/Resources/Songsong.icns" build/Songsong.iconset
+echo "Icons took $((SECONDS - icon_start))s. Assembling and signing the app"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -31,8 +31,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>SongsongCursor</string>
     <key>CFBundleIconFile</key><string>Songsong</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>2.0.0</string>
-    <key>CFBundleVersion</key><string>7</string>
+    <key>CFBundleShortVersionString</key><string>2.0.2</string>
+    <key>CFBundleVersion</key><string>9</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key><array>$(for f in Languages/*.json; do echo -n "<string>$(basename $f .json)</string>"; done)</array>

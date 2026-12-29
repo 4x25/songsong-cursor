@@ -388,7 +388,12 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
 fragment float4 fs(V in [[stage_in]], constant U &u [[buffer(0)]], constant Prim *pr [[buffer(1)]]) {
     float4 c = shade(in.pos.xy, u, pr); float3 e = fwidth(c.rgb);
     if (max(e.x, max(e.y, e.z)) < .06) return c;
-    return (shade(in.pos.xy + float2(-.125, -.375), u, pr) + shade(in.pos.xy + float2(.375, -.125), u, pr) + shade(in.pos.xy + float2(-.375, .125), u, pr) + shade(in.pos.xy + float2(.125, .375), u, pr)) * .25;
+    // 保留四个采样点，避免编译器为每个点复制整套服装着色逻辑。
+    const float2 offsets[] = {float2(-.125, -.375), float2(.375, -.125), float2(-.375, .125), float2(.125, .375)};
+    float4 sum = float4(0);
+    #pragma clang loop unroll(disable)
+    for (int i = 0; i < 4; ++i) sum += shade(in.pos.xy + offsets[i], u, pr);
+    return sum * .25;
 }
 """
 

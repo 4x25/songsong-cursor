@@ -57,6 +57,24 @@ enum Still {
         return c.makeImage()
     }
 
+    /// 在一个进程里生成全部图标，共用 Metal 管线，同一像素尺寸只绘制一次。
+    static func writeIconSet(to folder: URL) throws {
+        let sizes = [16, 32, 128, 256, 512]
+        let pixels = Set(sizes + sizes.map { $0 * 2 })
+        for px in pixels.sorted() {
+            guard let icon = appIcon(Style.builtins[0], px: px),
+                  let data = NSBitmapImageRep(cgImage: icon).representation(using: .png, properties: [:])
+            else { throw CocoaError(.fileWriteUnknown) }
+            if sizes.contains(px) {
+                try data.write(to: folder.appendingPathComponent("icon_\(px)x\(px).png"))
+            }
+            let half = px / 2
+            if sizes.contains(half) {
+                try data.write(to: folder.appendingPathComponent("icon_\(half)x\(half)@2x.png"))
+            }
+        }
+    }
+
     static func toys(_ path: String) {
         let cw = 200, chh = 184, cols = 18, rows = Plaything.real.count * 2, W = cw * cols / 2, H = chh * rows * 2
         guard let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
