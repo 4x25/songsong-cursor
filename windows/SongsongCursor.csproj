@@ -15,7 +15,7 @@
     <DebugType>none</DebugType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('songsong.ico')">songsong.ico</ApplicationIcon>
-    <Version>2.0.2</Version>
+    <Version>2.0.3</Version>
     <Product>Songsong Cursor</Product>
     <AssemblyTitle>Songsong Cursor</AssemblyTitle>
     <Company>brocketdesign</Company>

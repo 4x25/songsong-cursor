@@ -20,7 +20,9 @@ struct MouseSample
 sealed class Follower
 {
     public readonly Animator anim = new Animator();
-    public P2 pos = new P2(400, 400);
+    public P2 pos { get; private set; } = new P2(400, 400);
+    P2 tracked = new P2(400, 400);     // 跟随轨迹与头部动作分开，避免呼吸、低头触发行走。
+    readonly CatChase chase = new CatChase();
     public double size = 1;             // points per rig unit
     public bool allowSleep = true;
     public Plaything toy = Plaything.none;      // what it plays with when nothing happens
@@ -29,11 +31,14 @@ sealed class Follower
     public Act? cue;                    // set for the one frame where a move with a sound begins
     P2? last, trail, downAt;            // trail: dragged behind the pointer like a leash, so the cat faces where it is going
     double velocity, scrollIdle = 9, dirX, runX, runStart, clock, cooldown, nextStretch = 14;
-    float wanted = -2.3f; bool dragging;
+    float wanted = (float)Math.Atan2(-1 / 0.62f, -1);  // 其他角色的地面角
+    bool dragging;
     readonly List<(double at, double speed)> reversals = new List<(double, double)>();
 
-    public void step(double dt, MouseSample m)
+    /// 按鼠标轨迹更新站位，返回当前动画帧供绘制使用。
+    public RigFrame step(double dt, MouseSample m, Style style = null)
     {
+        style ??= Style.Builtins[0];
         clock += dt; cooldown -= dt; cue = null;
         var from = last ?? m.p; last = m.p;
         double dx = m.p.x - from.x, moved = hypot(dx, m.p.y - from.y), wasIdle = idle;
@@ -58,38 +63,53 @@ sealed class Follower
         Act? shake = null;
         if (reversals.Count >= 5 && cooldown <= 0 && !m.left) { shake = reversals.Average(r => r.speed) > 1100 ? Act.fall : Act.purr; reversals.Clear(); cooldown = 3; }
 
-        P2 to = new P2(m.p.x - pos.x, m.p.y - pos.y); double dist = hypot(to.x, to.y);
-        var tail = trail ?? m.p; double px = m.p.x - tail.x, py = m.p.y - tail.y, leash = hypot(px, py), reachLeash = 12 * k;
+        bool cat = style.animal == Animal.cat;
+        double dist = hypot(m.p.x - tracked.x, m.p.y - tracked.y);
+        var tail = trail ?? m.p; double px = m.p.x - tail.x, py = m.p.y - tail.y;
+        double leash = hypot(px, py), reachLeash = (cat ? 22 : 12) * k;
         trail = tail;
-        if (leash > reachLeash)
+        // 停下后保留追赶方向，重新起步时从当前光标位置判断转向。
+        if (cat && moved == 0 && idle > 0.12) trail = m.p;
+        else if (leash > reachLeash)
         {
             trail = new P2(m.p.x - px / leash * reachLeash, m.p.y - py / leash * reachLeash);
-            wanted = (float)Math.Atan2(py / 0.62, px);
+            if (cat) chase.target = (float)Math.Atan2(py, px);
+            else wanted = (float)Math.Atan2(py / 0.62f, px);
         }
         // Settle facing the viewer, so the body never hides what the pointer is on for long.
-        else if (idle > 0.35 && !m.left && act != Act.fall && act != Act.purr) wanted = cos(wanted) <= 0 ? -2.35f : -0.8f;
+        else if (!cat && idle > 0.35 && !m.left && act != Act.fall && act != Act.purr) wanted = cos(wanted) <= 0 ? -2.35f : -0.8f;
         bool locked = (act == Act.fall || act == Act.purr) && !anim.finished;
         if (!locked)
         {
-            float turn = wrapAngle(wanted - anim.heading);
-            // Turn around through the front, so the face stays in view.
-            if (abs(turn) > 2.2f && sin(wanted) < 0.4f && sin(anim.heading + turn / 2) > 0.1f) turn -= turn > 0 ? 2 * PI : -2 * PI;
-            float maxTurn = (float)dt * 15, now = clamp(turn * (float)(1 - Math.Exp(-18 * dt)), -maxTurn, maxTurn);
-            anim.heading = wrapAngle(anim.heading + now);
-            anim.turnRate += (now / (float)dt - anim.turnRate) * (float)(1 - Math.Exp(-20 * dt));
+            float before = anim.heading;
+            if (cat) anim.heading = chase.Turn(before, (float)dt);
+            else
+            {
+                float turn = wrapAngle(wanted - before);
+                // Turn around through the front, so the face stays in view.
+                if (abs(turn) > 2.2f && sin(wanted) < 0.4f && sin(before + turn / 2) > 0.1f) turn -= turn > 0 ? 2 * PI : -2 * PI;
+                float maxTurn = (float)dt * 15;
+                anim.heading = wrapAngle(before + clamp(turn * (float)(1 - Math.Exp(-18 * dt)), -maxTurn, maxTurn));
+            }
+            float rate = wrapAngle(anim.heading - before) / (float)dt;
+            anim.turnRate += (rate - anim.turnRate) * (float)(1 - Math.Exp(-20 * dt));
         }
-        else anim.turnRate = 0;
-        // 给光标留出固定空隙，再按猫爪大小增加间距。转身朝上时也让光标落在脚下。
-        var paw = Rig.ProjectGround(cos(anim.heading) * 33, sin(anim.heading) * 33);
-        double clearance = 8 + 8 * k;
-        double ex = m.p.x - paw.x * k - pos.x, ey = m.p.y + Math.Abs(paw.y) * k + clearance - pos.y, err = hypot(ex, ey), speed = 0;
+        else { anim.turnRate = 0; chase.ResetMotion(); }
+        var goal = m.p;
+        if (!cat)
+        {
+            var paw = Rig.ProjectGround(cos(anim.heading) * 33, sin(anim.heading) * 33);
+            goal.x -= paw.x * k;
+            goal.y -= paw.y * k - 1;
+        }
+        double ex = goal.x - tracked.x, ey = goal.y - tracked.y, err = hypot(ex, ey), speed = 0;
         gap = dist;
         // Busy spinning or purring: stay put, but glide along if the pointer leaves.
         double pullIn = locked ? Math.Max(0, 1 - 90 / Math.Max(err, 1)) : 1;
         if (pullIn > 0)
         {
             double f = (1 - Math.Exp(-(m.left ? 22.0 : 11.0) * dt)) * pullIn;
-            pos.x += ex * f; pos.y += ey * f; speed = err * f / dt;
+            tracked.x += ex * f; tracked.y += ey * f; speed = err * f / dt;
         }
         double unit = speed / k;        // rig units per second
         double push = (unit - velocity) * (1 - Math.Exp(-9 * dt)); velocity += push;
@@ -104,7 +124,13 @@ sealed class Follower
         void Hit(Act a) { anim.play(a, true); cue = a; }
         if (shake is Act s)
         {
-            if (s == Act.fall) { anim.heading = cos(anim.heading) <= 0 ? -2.75f : -0.4f; wanted = anim.heading; }
+            if (s == Act.fall)
+            {
+                anim.heading = cos(anim.heading) <= 0 ? -2.75f : -0.4f;
+                var axis = Rig.ProjectGround(cos(anim.heading), sin(anim.heading));
+                chase.target = (float)Math.Atan2(axis.y, axis.x);
+                wanted = anim.heading;
+            }
             Hit(s);
         }
         else if (m.leftClicks > 0) Hit(Act.leftPaw);
@@ -137,6 +163,10 @@ sealed class Follower
         anim.gait = anim.act == Act.run ? (float)Math.Min(3.4, Math.Max(2, unit / 120)) : (float)Math.Min(2.6, Math.Max(1.1, unit / 55));
         if (m.scroll != 0) anim.rollSpeed = clamp((float)Math.Abs(m.scroll) * 1.1f + 4, 4, 16) * (m.scroll > 0 ? -1 : 1);
         anim.step((float)dt);
+        var frame = Rig.Build(anim, style);
+        pos = cat ? chase.Feet(m.p, tracked, anim, style, frame, k, dt) : tracked;
+        return frame;
     }
-    public void jump(P2 p) { pos = p; last = p; trail = null; }
+
+    public void jump(P2 p) { pos = p; tracked = p; last = p; trail = null; chase.ResetMotion(); }
 }
