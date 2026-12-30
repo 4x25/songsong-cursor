@@ -79,19 +79,38 @@ sealed class Animator
     float blinkAt = 2, twitchAt = 3;
     public Plaything toys = Plaything.yarn, toy = Plaything.yarn;     // what it may play with, and the toy in use
     public float toyTime, toyShow;      // it pops in, and shrinks away when play stops
+    float wandReturn;
+    AfterCatch? afterCatch;
+    public Wand? wand => toy == Plaything.wand && toyShow > 0.02f ? new Wand(toyTime, toyShow) : (Wand?)null;
 
-    public bool finished => act.Duration() is float d && t >= d;
+    public FurBall? furBall => toy == Plaything.furBall && toyShow > 0.02f ? new FurBall(toyTime, toyShow) : (FurBall?)null;
+
+    /// 待机计时到了也先抓完这一轮，坐稳再趴下。
+    public bool catching => (act == Act.play && toy.UsesRig()) ||
+        (act == Act.sit && afterCatch.HasValue && t < AfterCatch.Duration);
+
+    public bool finished => act switch
+    {
+        Act.play when toy == Plaything.furBall => t >= FurBall.Duration,
+        Act.play when toy == Plaything.wand => t >= Wand.Duration,
+        _ => act.Duration() is float d && t >= d
+    };
 
     public void play(Act a, bool restart = false)
     {
         if (a == act && !restart) return;
+        // 只在自然结束时保留落点。鼠标或键盘打断仍立即响应。
+        if (a == Act.sit && act == Act.play && toy.UsesRig() && finished) afterCatch = new AfterCatch(pose);
+        else if (a != Act.sleep) afterCatch = null;
         // A kick of squash and stretch sells the change of move.
         if (act == Act.run && (a == Act.idle || a == Act.walk) || act == Act.roll) motion.squash -= 2.6f;
         else if (a == Act.run) motion.squash -= 1.6f;
-        else if (a == Act.sit || a == Act.sleep) motion.squash -= 1.4f;
+        else if ((a == Act.sit && !afterCatch.HasValue) || a == Act.sleep) motion.squash -= 1.4f;
         else if (a == Act.meow || a == Act.purr) motion.squash += 1.8f;
         else if (a == Act.bothPaws) motion.squash += 2.4f;
         else if (a == Act.stretch || a == Act.wake) motion.squash += 1;
+        // 玩到半圈被打断时，从当前角度平滑转回光标的方向。
+        if (act == Act.play && toy == Plaything.wand) wandReturn = wrapAngle(spin);
         act = a; t = 0;
         if (a == Act.roll) rollAngle = 0;
         if (a == Act.play) toy = toys.Pick();
@@ -105,6 +124,11 @@ sealed class Animator
         if (held && (act == Act.leftPaw || act == Act.rightPaw || act == Act.bothPaws) && t > 0.16f) t = 0.16f; else t += dt;
         if (act.Duration() is float d && t > d) t = d;
         if (act == Act.play) toyTime = t;
+        if (wandReturn != 0)
+        {
+            wandReturn -= clamp(wandReturn * (1 - (float)Math.Exp(-18 * dt)), -12 * dt, 12 * dt);
+            if (abs(wandReturn) < 0.001f) wandReturn = 0;
+        }
         toyShow += ((act == Act.play ? 1 : 0) - toyShow) * (1 - (float)Math.Exp(-(act == Act.play ? 9 : 16) * dt));
         phase = frac(phase + gait * dt);
         if (act == Act.roll) rollAngle += rollSpeed * dt;
@@ -116,7 +140,7 @@ sealed class Animator
             case Act.leftPaw: case Act.rightPaw: case Act.bothPaws: rate = 46; break;
             case Act.walk: case Act.run: case Act.drag: case Act.roll: rate = 34; break;
             case Act.sleep: case Act.sit: case Act.loading: rate = 11; break;
-            case Act.play: rate = 24; break;
+            case Act.play: rate = toy.UsesRig() ? 38 : 24; break;
         }
         // Whole-body rotations wrap, so unwind them before blending back.
         if (act != Act.roll && abs(pose.rollY) > PI) { pose.rollY = wrapAngle(pose.rollY); motion.rollY = 0; }
@@ -145,7 +169,13 @@ sealed class Animator
         }
     }
     /// Extra turn on top of the heading (spinning, turning while purring).
-    public float spin => act == Act.purr ? smooth(t / 2) * 2 * PI : act == Act.fall ? smooth(t / 0.8f) * 4 * PI : 0;
+    public float spin => act switch
+    {
+        Act.play when toy == Plaything.wand => Wand.Turn(t),
+        Act.purr => wandReturn + smooth(t / 2) * 2 * PI,
+        Act.fall => wandReturn + smooth(t / 0.8f) * 4 * PI,
+        _ => wandReturn
+    };
     float viewSide => cos(heading) <= 0 ? 1 : -1;
 
     V3 foot(float p, float amp, float lift) {
@@ -165,7 +195,7 @@ sealed class Animator
         break; case Act.walk: walk(ref p);
         break; case Act.run: run(ref p);
         break; case Act.sit: sit(ref p);
-        break; case Act.play: toy.Pose(ref p, t);
+        break; case Act.play: toy.Pose(ref p, t, viewSide);
         break; case Act.loading:
             sit(ref p);
             p.headRoll = sin(time * 2.6f) * 0.2f; p.head.y = -sin(time * 2.6f) * 2.5f;
@@ -240,6 +270,7 @@ sealed class Animator
             p.tailUp -= push * 0.12f; p.tailSide -= bend * 0.8f; p.tailSideCurl -= bend * 0.05f;
             p.headYaw += bend * 0.35f; p.headRoll -= bend * 0.16f; p.head.y += bend * 3; p.hip.y -= bend * 2;
         }
+        afterCatch?.Rest(ref p, t, act == Act.sleep);
         if (act == Act.idle || act == Act.sit || act == Act.walk || act == Act.loading || act == Act.play) {
             if (time > blinkAt) { p.eyeOpen = 0; }
             if (time > twitchAt) { p.earBack += 0.3f; }

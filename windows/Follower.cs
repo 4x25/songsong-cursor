@@ -124,11 +124,17 @@ sealed class Follower
         }
         else if (m.busy) anim.play(Act.loading);
         else if (act == Act.sleep && idle < 0.1) anim.play(Act.wake);
-        else if (idle > (toy == Plaything.none ? 40 : 80) && allowSleep) anim.play(Act.sleep);
+        else if (idle > (toy == Plaything.none ? 40 : 80) && allowSleep && !anim.catching) anim.play(Act.sleep);
         else if (toy != Plaything.none && calm > playFrom)
         {
             anim.toys = toy;
-            if (calm < playFrom + playFor) anim.play(Act.play); else { playFrom = calm + random(8, 14); playFor = random(14, 20); anim.play(Act.sit); }
+            if (calm < playFrom + playFor && !(act == Act.play && anim.finished)) anim.play(Act.play);
+            else
+            {
+                // 追逐时错过的伸懒腰不补播，给小猫留出原地坐下的时间。
+                if (act == Act.play && anim.toy.UsesRig()) nextStretch = idle + random(14, 24);
+                playFrom = calm + random(8, 14); playFor = random(14, 20); anim.play(Act.sit);
+            }
         }
         else if (idle > 6) { if (idle > nextStretch) { nextStretch = idle + random(14, 24); anim.play(Act.stretch, true); } else anim.play(Act.sit); }
         else anim.play(Act.idle);

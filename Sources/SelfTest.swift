@@ -62,13 +62,160 @@ enum SelfTest {
         check("plays when left alone, with breaks", s.contains(.play) && s.contains(.sit) && !s.contains(.sleep)); _ = run(40, f) { _, _ in at(500, 500) }; check("sleeps after playing", f.anim.act == .sleep)
         f = left(.fish); check("plays nothing while you type", !run(60, f) { _, i in var m = at(500, 500); m.typed = i % 60 == 0; return m }.contains(.play))
         for toy in Plaything.real {
-            f = left(toy); _ = run(18, f) { _, _ in at(500, 500) }; check("plays with \(toy.rawValue)", f.anim.act == .play && f.anim.toy == toy && f.anim.toyShow > 0.95)
+            f = left(toy); _ = run(11.5, f) { _, _ in at(500, 500) }; check("plays with \(toy.rawValue)", f.anim.act == .play && f.anim.toy == toy && f.anim.toyShow > 0.95)
             var jump: Float = 0, body: Float = 0, was = toy.spot(0).p; for i in 1..<3000 { let p = toy.spot(Float(i) / 120).p; jump = max(jump, simd_length(p - was)); was = p }
             let a = Animator(); a.toys = toy; a.play(.play); for _ in 0..<1500 { a.step(1 / 60); body = max(body, simd_length(a.pose.head), simd_length(a.pose.fl), simd_length(a.pose.hl)) }
             check("\(toy.rawValue) moves smoothly", jump < 5 && body < 95, "\(jump) \(body)")
             _ = run(0.1, f) { _, _ in at(560, 500) }; check("drops the \(toy.rawValue) when the mouse moves", f.anim.act != .play); _ = run(0.4, f) { _, _ in at(560, 500) }; check("and it is gone", f.anim.toyShow < 0.02)
         }
-        f = left(.none); check("no toy, no play", !run(39, f) { _, _ in at(500, 500) }.contains(.play)); f = left(.any); _ = run(18, f) { _, _ in at(500, 500) }; check("surprise picks a real toy", Plaything.real.contains(f.anim.toy) && f.anim.act == .play)
+        do {
+            let cat = left(.trio)
+            _ = run(11, cat) { _, _ in at(500, 500) }
+            let chosen = cat.anim.toy
+            _ = run(1, cat) { _, _ in at(500, 500) }
+            check("random trio picks one toy for the whole round", Plaything.trioToys == [.yarn, .wand, .furBall] &&
+                  Plaything.trioToys.contains(chosen) && cat.anim.toy == chosen && cat.anim.t > 1.4)
+
+            let hunter = left(.furBall), a = hunter.anim
+            _ = run(10.62, hunter) { _, _ in at(500, 500) }
+            let launch = buildRig(a.pose, style: Style.builtins[0], heading: a.heading, eyes: a.eyes, spinner: -1, time: a.time, furBall: a.furBall)
+            let tailTop = launch.prims.filter { $0.info.x == Part.tail.rawValue }.map { $0.b.y + $0.b.w }.max()!
+            let ball = launch.prims.last!
+            let gap = ball.a.y - ball.a.w - tailTop
+            check("fur ball starts just above the tail", ball.info.x == Part.furBall.rawValue && gap > FurBall.size && gap < 2 * FurBall.size)
+            _ = run(0.14, hunter) { _, _ in at(500, 500) }
+            check("looks back at the fur ball", abs(a.pose.headYaw) > 1.4 && FurBall.position(at: a.t).x < -50)
+            _ = run(0.35, hunter) { _, _ in at(500, 500) }
+            check("fur ball clears the ears", FurBall.position(at: a.t).z > a.pose.head.z + 38)
+            _ = run(0.6, hunter) { _, _ in at(500, 500) }
+            let bounce = FurBall(time: FurBall.firstBounce, show: 1)
+            check("fur ball compresses on impact and springs back", bounce.compression > 0.1 && a.furBall?.compression == 0)
+            check("leaps after the bouncing fur ball", a.pose.lift > 10 && a.pose.fl.x > 35 &&
+                  FurBall.position(at: a.t).z > FurBall.size && bounce.center.z == FurBall.size && bounce.center.x >= 70)
+            _ = run(0.28, hunter) { _, _ in at(500, 500) }
+            let landing = FurBall.position(at: FurBall.caughtAt), planted = a.pose
+            var steady = true
+            for _ in 0..<72 {
+                hunter.step(1 / 60, at(500, 500))
+                steady = steady && a.furBall?.center == landing && a.pose.chest.x >= planted.chest.x - 0.5 &&
+                    a.pose.hip.x >= planted.hip.x - 0.5 && a.pose.hl.x >= planted.hl.x - 0.5 && a.pose.hr.x >= planted.hr.x - 0.5
+            }
+            check("holds the fur ball at the landing spot without sliding back", steady && landing.x > bounce.center.x &&
+                  [a.pose.fl, a.pose.fr].allSatisfy { simd_distance($0 + V3(3.2, 0, 0), landing) < FurBall.size + 6 })
+            _ = run(0.5, hunter) { _, _ in at(500, 500) }
+            check("puts the fur ball away after the catch", a.act != .play && a.furBall == nil)
+        }
+        do {
+            let cat = left(.wand), a = cat.anim
+            // 在匀速段取 40 帧（2/3 秒），避开起步和最后扑住棒尖的刹车动作。
+            _ = run(10.85, cat) { _, _ in at(500, 500) }
+            let center = cat.pos, start = a.spin
+            var steady = true, leading = true, twisting = true
+            var leaning = true, low = true
+            var widestLead: Float = 0, closedAngle: Float = 0, peakTilt: Float = 0
+            var pounces = 0, airborne = false
+            for _ in 0..<40 {
+                cat.step(1 / 60, at(500, 500))
+                steady = steady && cat.pos == center
+                guard let rod = a.wand else { leading = false; continue }
+                let toTip = rod.tip - (a.pose.fl + rod.frontAxis * 3.2)
+                let gap = hypot(toTip.x, toTip.y) - rod.radius - 6
+                leading = leading && rod.tip.z == rod.radius && rod.tip.y > 30 && gap > 0 && gap < 14
+                let shaft = rod.end - rod.tip
+                let forward = simd_cross(rod.tip, shaft).z / hypot(rod.tip.x, rod.tip.y)
+                leaning = leaning && forward > 0.3 * shaft.z
+                peakTilt = max(peakTilt, atan2(hypot(shaft.x, shaft.y), shaft.z))
+                low = low && a.pose.hip.z - a.pose.chest.z > 10
+                twisting = twisting && a.pose.headYaw > 1 && rod.frontAxis.y > 0.4 && rod.rearAxis.y < -0.25
+                let lead = atan2(rod.tip.y, rod.tip.x)
+                widestLead = max(widestLead, lead)
+                let fore = (a.pose.fl + a.pose.fr) * 0.5
+                if a.pose.lift > 5 && hypot(fore.x, fore.y) > 30 && max(a.pose.hl.x, a.pose.hr.x) < -20 {
+                    closedAngle = max(closedAngle, widestLead - lead)
+                    if !airborne { pounces += 1 }
+                    airborne = true
+                }
+                if a.pose.lift < 1 { airborne = false }
+            }
+            check("wand skims the ground beside the leading paw", leading)
+            check("wand leans forward up to 30 degrees", leaning && abs(peakTilt - .pi / 6) < 0.002)
+            check("chest stays low as the cat closes in on the wand", low && closedAngle > 0.6)
+            check("head and shoulders turn ahead of the hips", twisting)
+            check("pounces once per turn with both paws forward and hind legs extended", pounces == 2)
+            check("circles in place three times per second following the wand", steady && abs(a.spin - start - 4 * .pi) < 0.01)
+            let before = a.spin
+            var key = at(500, 500); key.typed = true
+            cat.step(1 / 60, key)
+            check("typing interrupts the wand without snapping", a.act != .play && abs(wrapAngle(a.spin - before)) < 0.21)
+            _ = run(0.7, cat) { _, _ in at(500, 500) }
+            check("resumes normal heading after the wand", a.wand == nil && a.spin == 0)
+
+            // 棒尖相对猫身还有领先角，按它在地面实际扫过的角度验证最后半圈。
+            var lastAngle: Float = 0, lastStep: Float = .infinity
+            var slowing = true, brakeFrames = 0
+            for frame in 0...Int(Wand.caughtAt * 60) {
+                let t = Float(frame) / 60, tip = Wand.tip(at: t)
+                let angle = Wand.turn(t) + atan2(tip.y, tip.x)
+                if lastAngle >= 5 * .pi && lastAngle < 6 * .pi - 0.00001 {
+                    let step = angle - lastAngle
+                    slowing = slowing && step >= 0 && step < lastStep
+                    lastStep = step
+                    brakeFrames += 1
+                }
+                lastAngle = angle
+            }
+            check("wand slows throughout the final half turn", slowing && brakeFrames >= 28 && abs(lastAngle - 6 * .pi) < 0.00001)
+
+            let hunter = left(.wand), h = hunter.anim
+            _ = run(10.5 + Double(Wand.caughtAt) + 0.35, hunter) { _, _ in at(500, 500) }
+            let stopped = h.spin
+            check("finishes three turns before holding the wand", abs(stopped - 6 * .pi) < 0.01)
+            _ = run(0.5, hunter) { _, _ in at(500, 500) }
+            let holds = [h.pose.fl, h.pose.fr].allSatisfy { paw in
+                guard let rod = h.wand else { return false }
+                return simd_distance(paw + V3(3.2, 0, 0), rod.tip) < 6 + rod.radius
+            }
+            check("stops and grips the wand with both paws", holds && h.spin == stopped && h.pose.lift < 0.1 && h.pose.fl.y > 0 && h.pose.fr.y < 0)
+            _ = run(0.8, hunter) { _, _ in at(500, 500) }
+            check("puts the wand away after catching it", h.act != .play && h.wand == nil)
+        }
+        // 覆盖抓住之后的动作切换，尤其是玩具还在缩小的前几帧。
+        for (toy, duration) in [(Plaything.wand, Wand.duration), (.furBall, FurBall.duration)] {
+            let cat = left(toy), a = cat.anim
+            _ = run(10.5 + Double(duration) - 0.08, cat) { _, _ in at(500, 500) }
+            let planted = a.pose, center = cat.pos
+            var steady = a.act == .play, heldFrames = 0, lifted = false
+            for _ in 0..<120 {
+                cat.step(1 / 60, at(500, 500))
+                let p = a.pose
+                steady = steady && cat.pos == center && (a.act == .play || a.act == .sit) &&
+                    p.chest.x >= planted.chest.x - 0.5 && p.hip.x >= planted.hip.x - 0.5
+                if a.act == .sit && a.toyShow > 0.02 {
+                    if simd_distance(p.fl, planted.fl) < 0.5 && simd_distance(p.fr, planted.fr) < 0.5 { heldFrames += 1 }
+                    else { steady = false }
+                } else if a.toyShow <= 0.02 && p.fl.z > planted.fl.z + 2 { lifted = true }
+            }
+            check("\(toy.rawValue) stays pinned until it disappears", heldFrames >= 10 && a.toyShow <= 0.02)
+            check("sits at the \(toy.rawValue) landing spot without sliding back", steady && lifted && a.act == .sit && a.pose.chest.z > 36)
+            let moves = run(0.9, cat) { _, _ in at(760, 500) }
+            check("follows the pointer again after the \(toy.rawValue)", moves.contains(.run) && cat.gap < 45 && abs(a.pose.chest.x - 11) < 1)
+        }
+        do {
+            // 已过睡眠时间，抓住黑棒时允许小猫睡觉。
+            let cat = left(.wand), a = cat.anim
+            cat.allowSleep = false
+            _ = run(80, cat) { _, _ in var m = at(500, 500); m.typed = true; return m }
+            for _ in 0..<1200 {
+                cat.step(1 / 60, at(500, 500))
+                if a.act == .play && a.t > Wand.caughtAt + 0.3 { break }
+            }
+            cat.allowSleep = true
+            let landing = a.pose.chest.x
+            let states = run(4, cat) { _, _ in at(500, 500) }
+            check("sits before napping at the wand landing spot", states.contains(.play) && states.contains(.sit) &&
+                  a.act == .sleep && a.pose.chest.x >= landing - 0.5 && a.pose.chest.z < 16)
+        }
+        f = left(.none); check("no toy, no play", !run(39, f) { _, _ in at(500, 500) }.contains(.play)); f = left(.any); _ = run(11.5, f) { _, _ in at(500, 500) }; check("surprise picks a real toy", Plaything.real.contains(f.anim.toy) && f.anim.act == .play)
         func cues(_ secs: Double, _ g: (Double, Int) -> MouseSample) -> [Act] { let f = fresh(); var l: [Act] = []; for i in 0..<Int(secs * 60) { f.step(1 / 60, g(Double(i) / 60, i)); if let c = f.cue { l.append(c) } }; return l }
         check("one sound per click", cues(1) { _, i in var m = at(500, 500); m.leftClicks = i == 2 ? 1 : 0; return m } == [.leftPaw])
         check("one sound per scroll", cues(1) { _, _ in var m = at(500, 500); m.scroll = 4; return m } == [.roll])

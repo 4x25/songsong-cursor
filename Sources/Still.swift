@@ -83,7 +83,7 @@ enum Still {
             let a = Animator(), s = Style.builtins[0]; a.heading = side == 0 ? -2.35 : -0.8; a.toys = toy; a.play(.sit); a.snap(); a.play(.play)
             for k in 0..<cols {
                 for _ in 0..<21 { a.step(1 / 60) }
-                let f = buildRig(a.pose, style: s, heading: a.heading, eyes: a.eyes, spinner: -1, time: a.time), row = (n * 2 + side) * 2 + k / 9
+                let f = buildRig(a.pose, style: s, heading: a.heading + a.spin, eyes: a.eyes, spinner: -1, time: a.time, wand: a.wand, furBall: a.furBall), row = (n * 2 + side) * 2 + k / 9
                 let o = CGRect(x: (k % 9) * cw, y: H - (row + 1) * chh, width: cw, height: chh), box = CGRect(x: 0, y: 0, width: 240, height: 220)
                 c.saveGState(); c.translateBy(x: o.minX, y: o.minY); c.scaleBy(x: CGFloat(cw) / 240, y: CGFloat(cw) / 240)
                 if let g = Renderer.shared.image(f, crop: box, scale: 1) { c.draw(g, in: box) }; Effects.draw(c, a, f, s); c.restoreGState()

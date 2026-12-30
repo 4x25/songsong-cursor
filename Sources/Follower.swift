@@ -125,10 +125,16 @@ final class Follower {
         }
         else if m.busy { anim.play(.loading) }
         else if act == .sleep, idle < 0.1 { anim.play(.wake) }
-        else if idle > (toy == .none ? 40 : 80), allowSleep { anim.play(.sleep) }
+        else if idle > (toy == .none ? 40 : 80), allowSleep, !anim.catching { anim.play(.sleep) }
         else if toy != .none, calm > playFrom {
             anim.toys = toy
-            if calm < playFrom + playFor { anim.play(.play) } else { playFrom = calm + .random(in: 8...14); playFor = .random(in: 14...20); anim.play(.sit) }
+            if calm < playFrom + playFor, !(act == .play && anim.finished) {
+                anim.play(.play)
+            } else {
+                // 追逐时错过的伸懒腰不补播，给小猫留出原地坐下的时间。
+                if act == .play && anim.toy.usesRig { nextStretch = idle + .random(in: 14...24) }
+                playFrom = calm + .random(in: 8...14); playFor = .random(in: 14...20); anim.play(.sit)
+            }
         }
         else if idle > 6 { if idle > nextStretch { nextStretch = idle + .random(in: 14...24); anim.play(.stretch, restart: true) } else { anim.play(.sit) } }
         else { anim.play(.idle) }

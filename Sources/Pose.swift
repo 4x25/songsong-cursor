@@ -95,21 +95,40 @@ final class Animator {
     private var blinkAt: Float = 2, twitchAt: Float = 3
     var toys = Plaything.yarn        // what it may play with
     private(set) var toy = Plaything.yarn, toyTime: Float = 0, toyShow: Float = 0      // the toy in use; it pops in, and shrinks away when play stops
+    private var wandReturn: Float = 0
+    private var afterCatch: AfterCatch?
+    var wand: Wand? { toy == .wand && toyShow > 0.02 ? Wand(time: toyTime, show: toyShow) : nil }
 
-    var finished: Bool { act.duration.map { t >= $0 } ?? false }
+    var furBall: FurBall? { toy == .furBall && toyShow > 0.02 ? FurBall(time: toyTime, show: toyShow) : nil }
+
+    /// 待机计时到了也先抓完这一轮，坐稳再趴下。
+    var catching: Bool {
+        (act == .play && toy.usesRig) || (act == .sit && afterCatch != nil && t < AfterCatch.duration)
+    }
+
+    var finished: Bool {
+        if act == .play && toy == .furBall { return t >= FurBall.duration }
+        if act == .play && toy == .wand { return t >= Wand.duration }
+        return act.duration.map { t >= $0 } ?? false
+    }
 
     func play(_ a: Act, restart: Bool = false) {
         guard a != act || restart else { return }
+        // 只在自然结束时保留落点。鼠标或键盘打断仍立即响应。
+        if a == .sit && act == .play && toy.usesRig && finished { afterCatch = AfterCatch(landing: pose) }
+        else if a != .sleep { afterCatch = nil }
         // A kick of squash and stretch sells the change of move.
         switch (act, a) {
         case (.run, .idle), (.run, .walk), (.roll, _): motion.squash -= 2.6
         case (_, .run): motion.squash -= 1.6
-        case (_, .sit), (_, .sleep): motion.squash -= 1.4
+        case (_, .sit) where afterCatch == nil, (_, .sleep): motion.squash -= 1.4
         case (_, .meow), (_, .purr): motion.squash += 1.8
         case (_, .bothPaws): motion.squash += 2.4
         case (_, .stretch), (_, .wake): motion.squash += 1
         default: break
         }
+        // 玩到半圈被打断时，从当前角度平滑转回光标的方向。
+        if act == .play && toy == .wand { wandReturn = wrapAngle(spin) }
         act = a; t = 0
         if a == .play { toy = toys.pick }
         if a == .roll { rollAngle = 0 }
@@ -125,6 +144,10 @@ final class Animator {
         if held, act == .leftPaw || act == .rightPaw || act == .bothPaws, t > 0.16 { t = 0.16 } else { t += dt }
         if let d, t > d { t = d }
         if act == .play { toyTime = t }
+        if wandReturn != 0 {
+            wandReturn -= max(-12 * dt, min(12 * dt, wandReturn * (1 - exp(-18 * dt))))
+            if abs(wandReturn) < 0.001 { wandReturn = 0 }
+        }
         toyShow += ((act == .play ? 1 : 0) - toyShow) * (1 - exp(-(act == .play ? 9 : 16) * dt))
         phase = frac(phase + gait * dt)
         if act == .roll { rollAngle += rollSpeed * dt }
@@ -135,7 +158,7 @@ final class Animator {
         case .leftPaw, .rightPaw, .bothPaws: rate = 46
         case .walk, .run, .drag, .roll: rate = 34
         case .sleep, .sit, .loading: rate = 11
-        case .play: rate = 24
+        case .play: rate = toy.usesRig ? 38 : 24
         default: rate = 19
         }
         // Whole-body rotations wrap, so unwind them before blending back.
@@ -163,9 +186,10 @@ final class Animator {
     /// Extra turn on top of the heading (spinning, turning while purring).
     var spin: Float {
         switch act {
-        case .purr: return smooth(t / 2) * 2 * .pi
-        case .fall: return smooth(t / 0.8) * 4 * .pi
-        default: return 0
+        case .play where toy == .wand: return Wand.turn(t)
+        case .purr: return wandReturn + smooth(t / 2) * 2 * .pi
+        case .fall: return wandReturn + smooth(t / 0.8) * 4 * .pi
+        default: return wandReturn
         }
     }
 
@@ -187,7 +211,7 @@ final class Animator {
         case .walk: walk(&p)
         case .run: run(&p)
         case .sit: sit(&p)
-        case .play: toy.pose(&p, t)
+        case .play: toy.pose(&p, t, side: viewSide)
         case .loading:
             sit(&p)
             p.headRoll = sin(time * 2.6) * 0.2; p.head.y = -sin(time * 2.6) * 2.5
@@ -261,6 +285,7 @@ final class Animator {
             p.tailUp -= push * 0.12; p.tailSide -= bend * 0.8; p.tailSideCurl -= bend * 0.05
             p.headYaw += bend * 0.35; p.headRoll -= bend * 0.16; p.head.y += bend * 3; p.hip.y -= bend * 2
         }
+        afterCatch?.rest(&p, time: t, sleeping: act == .sleep)
         if [.idle, .sit, .walk, .loading, .play].contains(act) {
             if time > blinkAt { p.eyeOpen = 0 }
             if time > twitchAt { p.earBack += 0.3 }

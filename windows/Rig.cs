@@ -19,7 +19,7 @@ struct Uniforms
     public V4 p2;       // mouth, spinner (-1 = none), nose, eye size
     public V4 p3;       // shadow alpha, pupil size, animal, garment (1 varsity, 2 fleece, 3 knit, 4 colorblock, 5 print, 6 cami, 7 mint, 8 anchor)
 }
-enum Part { body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, button }
+enum Part { body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, button, wand, furBall }
 
 sealed class RigFrame
 {
@@ -46,14 +46,15 @@ sealed class Rig
         rolling = abs(p.rollX) > 0.01f || abs(p.rollY) > 0.01f;
     }
     V3 Rot(V3 v) { if (!rolling) return v; var a = new V3(v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy); return new V3(a.x, a.y * cx - a.z * sx, a.y * sx + a.z * cx); }
+    V3 Yaw(V3 q) => new V3(q.x * ch - q.y * sh, q.x * sh + q.y * ch, q.z);
     V3 World(V3 q)
     {
         const float pivot = 23;
         q.z -= pivot; q = Rot(q); q.z += pivot;
         q.x *= 1 - pose.squash * 0.5f; q.y *= 1 - pose.squash * 0.5f; q.z = q.z * (1 + pose.squash) + pose.lift;
-        return new V3(q.x * ch - q.y * sh, q.x * sh + q.y * ch, q.z);
+        return Yaw(q);
     }
-    V3 ViewDir(V3 d) { var q = Rot(d); var w = new V3(q.x * ch - q.y * sh, q.x * sh + q.y * ch, q.z); return new V3(w.x, w.y * camS + w.z * camC, -w.y * camC + w.z * camS); }
+    V3 ViewDir(V3 d) { var w = Yaw(Rot(d)); return new V3(w.x, w.y * camS + w.z * camC, -w.y * camC + w.z * camS); }
     static V3 Proj(V3 w) => new V3(w.x + OriginX, w.y * camS + w.z * camC + OriginY, -w.y * camC + w.z * camS);
     static V2 Ground(V3 w) => new V2(w.x + w.z * 0.24f + OriginX, (w.y - w.z * 0.02f) * camS + OriginY - 1);
     V2 Flat(V3 p) { var q = Proj(World(p)); return new V2(q.x, q.y); }
@@ -61,21 +62,27 @@ sealed class Rig
 
     void Add(V3 a, float ra, V3 b, float rb, Part part, float k, V3? up = null, float t0 = 0, float t1 = 1, float side = 0)
     {
-        V3 wa = World(a), wb = World(b); V2 ga = Ground(wa), gb = Ground(wb);
+        // 玩具跟随朝向，独立于猫身的起伏和翻滚。
+        bool toy = part == Part.wand || part == Part.furBall;
+        V3 wa = toy ? Yaw(a) : World(a), wb = toy ? Yaw(b) : World(b);
+        V2 ga = Ground(wa), gb = Ground(wb);
         o.prims.Add(new Prim { a = new V4(Proj(wa), ra), b = new V4(Proj(wb), rb), sh = new V4(ga.x, ga.y, gb.x, gb.y), up = new V4(ViewDir(up ?? new V3(0, 0, 1)), k), info = new V4((float)part, t0, t1, side) });
     }
-    void Leg(V3 root, V3 paw, bool front, float pad = 0)
+    void Leg(V3 center, V3 paw, float offset, V3 forward, bool front, float pad = 0)
     {
-        var knee = V3.Mix(root, paw, 0.52f) + new V3(front ? -2 : 4, 0, 0); var foot = paw + new V3(3.2f, 0, 0);
+        // 扭身时肩胯各自带动腿根、关节和脚尖。
+        var root = center + new V3(-forward.y * offset, forward.x * offset, -3) - (front ? default(V3) : forward);
+        var knee = V3.Mix(root, paw, 0.52f) + forward * (front ? -2 : 4);
+        var foot = paw + forward * 3.2f;
         Add(root, front ? 8 + pad : 9.4f, knee, 6.7f + pad, front ? Part.foreleg : Part.hindleg, 6, t1: 0.5f);
         Add(knee, 6.7f + pad, paw, 6, front ? Part.forelow : Part.hindlow, 4, t0: 0.5f);
         Add(paw, 6.2f, foot, 6, Part.paw, 2);
         o.bones.Add(new[] { Flat(root), Flat(knee), Flat(paw), Flat(foot) });
     }
 
-    public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1) => new Rig(pose, heading).Run(s, eyes, spinner, time, shadow);
+    public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1, Wand? wand = null, FurBall? furBall = null) => new Rig(pose, heading).Run(s, eyes, spinner, time, shadow, wand, furBall);
 
-    RigFrame Run(Style s, EyeMode eyes, float spinner, float time, float shadow)
+    RigFrame Run(Style s, EyeMode eyes, float spinner, float time, float shadow, Wand? wand, FurBall? furBall)
     {
         // Torso
         var axis = (pose.chest - pose.hip).Unit;
@@ -152,8 +159,10 @@ sealed class Rig
         }
 
         float shoulder = sleeve > 0 ? 10 : 6;
-        Leg(pose.chest + new V3(0, shoulder, -3), pose.fl, true, sleeve); Leg(pose.chest + new V3(0, -shoulder, -3), pose.fr, true, sleeve);
-        Leg(pose.hip + new V3(-1, 7, -3), pose.hl, false); Leg(pose.hip + new V3(-1, -7, -3), pose.hr, false);
+        var frontAxis = wand?.frontAxis ?? new V3(1, 0, 0);
+        var rearAxis = wand?.rearAxis ?? new V3(1, 0, 0);
+        Leg(pose.chest, pose.fl, shoulder, frontAxis, true, sleeve); Leg(pose.chest, pose.fr, -shoulder, frontAxis, true, sleeve);
+        Leg(pose.hip, pose.hl, 7, rearAxis, false); Leg(pose.hip, pose.hr, -7, rearAxis, false);
 
         // Tail
         var tp = pose.hip + pose.tailBase; float el = pose.tailUp, sd = pose.tailSide;
@@ -253,6 +262,8 @@ sealed class Rig
         o.u.p1 = new V4((int)s.pattern, 3.4f * s.outlineWidth, (int)eyes, pose.eyeOpen);
         o.u.p2 = new V4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize);
         o.u.p3 = new V4(0.17f * shadow, s.pupilSize, (int)s.animal, garment);
+        if (wand is Wand rod) Add(rod.tip, rod.radius, rod.end, rod.radius, Part.wand, 0);
+        if (furBall is FurBall ball) Add(ball.center, ball.radius, ball.center, ball.radius, Part.furBall, 0, t0: ball.center.x * 0.015f, t1: ball.compression);
         o.u.view.z = o.prims.Count; o.u.view.w = time;
         o.head = new V2(hc.x, hc.y); o.earTop = new V2(hc.x, max(Flat(H(-4, 13, 38)).y, Flat(H(-4, -13, 38)).y));
         o.paw = Flat(V3.Mix(pose.fl, pose.fr, clamp01((pose.fr.x - pose.fl.x) / 12 + 0.5f)) + new V3(5, 0, -4));

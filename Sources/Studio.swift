@@ -42,7 +42,10 @@ struct StageView: NSViewRepresentable {
         @objc func tick(_ l: CADisplayLink) {
             let dt = last == 0 ? 1 / 60.0 : min(0.05, l.timestamp - last); last = l.timestamp
             stage.anim.gait = stage.gait
-            if stage.anim.finished { stage.anim.play(stage.act, restart: true) }
+            if stage.anim.finished {
+                if stage.act == .play && stage.anim.toy.usesRig { stage.play(.sit) }
+                else { stage.anim.play(stage.act, restart: true) }
+            }
             stage.anim.step(Float(dt)); cat.render(stage.anim, model.current, bones: stage.bones)
             // The preview runs on the spot, so its trail is carried backwards instead.
             let s = model.current, a = stage.anim, k = bounds.width / CGFloat(canvasW), h = CGFloat(a.heading), v: CGFloat = a.act == .run ? 420 : 0, feet = CGPoint(x: 120 * k, y: 58 * k)
@@ -120,13 +123,16 @@ struct Studio: View {
                     Flow { ForEach(Act.allCases) { a in Button(a.label) { stage.toys = model.toy; stage.play(a); model.sound(a) }.buttonStyle(Pill(look: model.look, on: stage.act == a)) } }
                 }.frame(maxWidth: .infinity)
 
-                Settings(model: model, tab: $tab).frame(width: 330)
+                Settings(model: model, tab: $tab).environmentObject(stage).frame(width: 330)
             }.padding(.horizontal, 20)
 
             gallery.padding(.top, 12)
         }
         .frame(minWidth: 860, minHeight: 690).background(model.look.page).preferredColorScheme(.light).tint(model.look.accent)
-        .onChange(of: model.toy) { _, n in if n != .none { stage.toys = n; stage.play(.play) } }      // show it at once
+        .onChange(of: model.toy) { _, n in
+            if n != .none { stage.toys = n; stage.play(.play) }
+            else if stage.act == .play { stage.play(.idle) }
+        }
         .confirmationDialog(L("delete.ask", ["name": confirmDelete?.name ?? ""]), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button(L("delete.title"), role: .destructive) { if let s = confirmDelete { model.remove(s) }; confirmDelete = nil }
         } message: { Text(L("delete.warning")) }
@@ -275,13 +281,17 @@ struct StyleEditor: View {
 
 struct CursorSettings: View {
     @ObservedObject var model: Model
+    @EnvironmentObject var stage: Stage
     private func slider(_ t: String, _ p: Bit, _ b: Binding<Double>, _ r: ClosedRange<Double>, _ done: (() -> Void)? = nil) -> some View { PlaySlider(label: L(t), part: p, look: model.look, style: model.current, range: r, value: b, done: done) }
     private func toggle(_ t: String, _ b: Binding<Bool>) -> some View { Toggle(isOn: b) { Text(L(t)) }.toggleStyle(PlayToggle(look: model.look, style: model.current)) }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             slider("cursor.size", .size, $model.size, 36...150); slider("cursor.opacity", .opacity, $model.opacity, 0.3...1)
             Divider()
-            Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: Plaything.allCases.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46), on: k == model.toy, pick: { model.toy = k }) }, across: 3)
+            Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: Plaything.allCases.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46), on: k == model.toy, pick: {
+                if model.toy == k && k != .none { stage.toys = k; stage.play(.play) }
+                else { model.toy = k }
+            }) }, across: 3)
             Text(L("toy.note")).font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
             Divider()
             toggle("cursor.hideArrow", $model.hidePointer)

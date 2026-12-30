@@ -100,6 +100,7 @@ static float3 muzzleFur(float3 col, float x, float y, float aa) {
 \(mintSweatshirtShader)
 \(anchorSweatshirtShader)
 \(sweatshirtShader)
+\(furBallShader)
 
 static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float s = u.view.x, aa = 1.3 / s;
@@ -121,12 +122,16 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         float taper = .28 * x * smoothstep(.42, .90, -dot(hq, up)) * smoothstep(.15, .85, u.headF.z);
         headP = u.headC.xy + (hq - up * taper) * u.headC.w;
     }
-    int n = int(u.view.z);
+    int n = int(u.view.z), furBallIndex = -1;
     float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4;
     float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1);
     for (int i = 0; i < n; i++) {
         constant Prim &q = pr[i];
         int part = int(q.info.x);
+        // The shadow lies on the ground, so it is as squashed as the ground is.
+        float2 gy = float2(1, 2.1); float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
+        S = smin(S, ds, 6); if (part == 7) contact = min(contact, ds);
+        if (part == 15) { furBallIndex = i; continue; }
         float2 pt = part == 2 || part == 8 ? headP : p;
         float d, t, r;
         if (lynx && part == 8) {
@@ -149,9 +154,6 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         if (part == 2) { if (d < dh) { dh = d; headZ = z; } }
         if ((part == 4 || part == 6) && d > 0 && d < dl) { dl = d; legZ = z; }
         if (part == 8) { if (q.info.w > 0) dEar = min(dEar, d); else dEar2 = min(dEar2, d); }
-        // The shadow lies on the ground, so it is as squashed as the ground is.
-        float2 gy = float2(1, 2.1); float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
-        S = smin(S, ds, 6); if (part == 7) contact = min(contact, ds);
     }
     if (best < -9e3) { win = near; wt = nt; }
     constant Prim &w = pr[win];
@@ -376,12 +378,18 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         col = mix(col, nc, cover((length(g / float2(w2, h2)) - 1) * h2, aa / u.headC.w));
     }
 
-    float inside = cover(D, aa), ow = u.p1.y, rim = cover(D - ow, aa);
+    // 黑塑料棒与身体共用深度和投影，细高光沿圆柱延伸。
+    if (part == 14) {
+        float shine = smoothstep(.91, 1.0, dot(nrm, float3(-.24, .32, .9165)));
+        col = float3(.048, .05, .06) + .042 * nrm.z + .18 * shine;
+    }
+    float inside = cover(D, aa), ow = part == 14 ? min(u.p1.y, w.a.w * .45) : u.p1.y, rim = cover(D - ow, aa);
     float shadow = u.p3.x * (.85 * smoothstep(9.0, -12.0, S) + .75 * smoothstep(8.0, -5.0, contact));
     float halo = .10 * smoothstep(ow + 3.5, ow, D);                             // keeps the white edge readable on white pages
     float4 c = float4(0, 0, 0, max(shadow, halo));
     c = c * (1 - rim) + float4(u.outline.rgb, 1) * rim;
     c = c * (1 - inside) + float4(col, 1) * inside;
+    if (furBallIndex >= 0) c = drawFurBall(c, p, pr[furBallIndex], best, aa);
     return c;
 }
 // Coat markings have hard edges, so pixels where the colour changes are drawn from four samples.

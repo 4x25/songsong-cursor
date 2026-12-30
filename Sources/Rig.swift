@@ -22,7 +22,7 @@ struct Uniforms {
     var p2 = SIMD4<Float>()         // mouth, spinner (-1 = none), nose, eye size
     var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, garment (1 varsity, 2 fleece, 3 knit, 4 colorblock, 5 print, 6 cami, 7 mint, 8 anchor)
 }
-enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, button }
+enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, button, wand, furBall }
 
 struct RigFrame {
     var prims: [Prim] = []
@@ -33,7 +33,7 @@ struct RigFrame {
 
 func projectGround(_ x: Float, _ y: Float) -> V2 { V2(x, y * camS) }
 
-func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, wind: Float = 0) -> RigFrame {
+func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, wind: Float = 0, wand: Wand? = nil, furBall: FurBall? = nil) -> RigFrame {
     var out = RigFrame()
     let ch = cos(heading), sh = sin(heading)
     let cx = cos(pose.rollX), sx = sin(pose.rollX), cy = cos(pose.rollY), sy = sin(pose.rollY)
@@ -45,13 +45,14 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         let a = V3(v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy)
         return V3(a.x, a.y * cx - a.z * sx, a.y * sx + a.z * cx)
     }
+    func yaw(_ q: V3) -> V3 { V3(q.x * ch - q.y * sh, q.x * sh + q.y * ch, q.z) }
     func world(_ p: V3) -> V3 {
         var q = p; q.z -= pivot; q = rot(q); q.z += pivot
         q.x *= 1 - pose.squash * 0.5; q.y *= 1 - pose.squash * 0.5; q.z = q.z * (1 + pose.squash) + pose.lift
-        return V3(q.x * ch - q.y * sh, q.x * sh + q.y * ch, q.z)
+        return yaw(q)
     }
     func viewDir(_ d: V3) -> V3 {
-        let q = rot(d), w = V3(q.x * ch - q.y * sh, q.x * sh + q.y * ch, q.z)
+        let w = yaw(rot(d))
         return V3(w.x, w.y * camS + w.z * camC, -w.y * camC + w.z * camS)
     }
     func proj(_ w: V3) -> V3 { V3(w.x + originU.x, w.y * camS + w.z * camC + originU.y, -w.y * camC + w.z * camS) }
@@ -59,7 +60,10 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     func flat(_ p: V3) -> V2 { let q = proj(world(p)); return V2(q.x, q.y) }
 
     func add(_ a: V3, _ ra: Float, _ b: V3, _ rb: Float, _ part: Part, k: Float, up: V3 = V3(0, 0, 1), t0: Float = 0, t1: Float = 1, side: Float = 0) {
-        let wa = world(a), wb = world(b), pa = proj(wa), pb = proj(wb), ga = ground(wa), gb = ground(wb), u = viewDir(up)
+        // 玩具跟随朝向，轨迹不受猫的起跳和翻滚影响。
+        let toy = part == .wand || part == .furBall
+        let wa = toy ? yaw(a) : world(a), wb = toy ? yaw(b) : world(b)
+        let pa = proj(wa), pb = proj(wb), ga = ground(wa), gb = ground(wb), u = viewDir(up)
         out.prims.append(Prim(a: SIMD4(pa, ra), b: SIMD4(pb, rb), sh: SIMD4(ga.x, ga.y, gb.x, gb.y), up: SIMD4(u, k), info: SIMD4(part.rawValue, t0, t1, side)))
     }
 
@@ -133,10 +137,13 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     }
 
     // Legs: shoulder -> knee -> paw
-    func leg(_ root: V3, _ paw: V3, front: Bool) {
+    func leg(_ center: V3, _ paw: V3, _ offset: Float, front: Bool) {
+        // 扭身时肩胯各自带动腿根、关节和脚尖。
+        let forward = (front ? wand?.frontAxis : wand?.rearAxis) ?? V3(1, 0, 0)
+        let root = center + V3(-forward.y * offset, forward.x * offset, -3) - (front ? .zero : forward)
         let bend: Float = front ? -2 : 4
-        let knee = simd_mix(root, paw, V3(repeating: 0.52)) + V3(bend, 0, 0)
-        let foot = paw + V3(3.2, 0, 0)
+        let knee = simd_mix(root, paw, V3(repeating: 0.52)) + forward * bend
+        let foot = paw + forward * 3.2
         let pad: Float = front ? sleeve : 0
         add(root, front ? 8 + pad : 9.4, knee, 6.7 + pad, front ? .foreleg : .hindleg, k: 6, t1: 0.5)
         add(knee, 6.7 + pad, paw, 6, front ? .forelow : .hindlow, k: 4, t0: 0.5)
@@ -144,8 +151,8 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         out.bones.append([flat(root), flat(knee), flat(paw), flat(foot)])
     }
     let shoulder: Float = sleeve > 0 ? 10 : 6
-    leg(pose.chest + V3(0, shoulder, -3), pose.fl, front: true); leg(pose.chest + V3(0, -shoulder, -3), pose.fr, front: true)
-    leg(pose.hip + V3(-1, 7, -3), pose.hl, front: false); leg(pose.hip + V3(-1, -7, -3), pose.hr, front: false)
+    leg(pose.chest, pose.fl, shoulder, front: true); leg(pose.chest, pose.fr, -shoulder, front: true)
+    leg(pose.hip, pose.hl, 7, front: false); leg(pose.hip, pose.hr, -7, front: false)
 
     // Tail
     var tp = pose.hip + pose.tailBase, el = pose.tailUp, sd = pose.tailSide
@@ -254,6 +261,10 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     out.u.p1 = SIMD4(Float(s.pattern.rawValue), 3.4 * s.outlineWidth, eyes.rawValue, pose.eyeOpen)
     out.u.p2 = SIMD4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize)
     out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), garment)
+    if let wand { add(wand.tip, wand.radius, wand.end, wand.radius, .wand, k: 0) }
+    if let ball = furBall {
+        add(ball.center, ball.radius, ball.center, ball.radius, .furBall, k: 0, t0: ball.center.x * 0.015, t1: ball.compression)
+    }
     out.u.view.z = Float(out.prims.count); out.u.view.w = time
     out.head = V2(hc.x, hc.y)
     let e1 = flat(H(-4, 13, 38)), e2 = flat(H(-4, -13, 38))

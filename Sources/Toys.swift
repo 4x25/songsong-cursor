@@ -3,17 +3,30 @@ import simd
 
 /// What the character plays with when it is left alone.
 enum Plaything: String, CaseIterable, Identifiable {
-    case none, any, yarn, mouse, feather, fish
+    case none, any, trio, yarn, wand, furBall, mouse, feather, fish
     var id: String { rawValue }
     var label: String { L("toy.\(rawValue)") }
-    static let real: [Plaything] = [.yarn, .mouse, .feather, .fish]
-    var pick: Plaything { self == .any ? Self.real.randomElement()! : self == .none ? .yarn : self }
+    static let trioToys: [Plaything] = [.yarn, .wand, .furBall]
+    static let real: [Plaything] = [.yarn, .mouse, .feather, .fish, .wand, .furBall]
+    var usesRig: Bool { self == .wand || self == .furBall }
+
+    /// 只在一轮玩耍开始时抽一次，整段动画使用同一个玩具。
+    var pick: Plaything {
+        switch self {
+        case .trio: return Self.trioToys.randomElement()!
+        case .any: return Self.real.randomElement()!
+        case .none: return .yarn
+        default: return self
+        }
+    }
 
     /// Where the toy is after `t` seconds of play, in cat space (x forward, y left, z up). The cat's pose follows the same clock.
     struct Spot { var p = V3(42, 0, 8), turn: Float = 0, back = false }
     func spot(_ t: Float) -> Spot {
         var s = Spot()
         switch self {
+        case .wand: s.p = Wand.tip(at: t)
+        case .furBall: s.p = FurBall.position(at: t)
         case .mouse:
             let u = fmod(t, 5.6), g = 2 * Float.pi * smooth(u / 2.8)
             s.p = V3(48 + 7 * sin(2 * g), 22 * sin(g), 5); s.back = u < 2.8 && cos(g) < 0
@@ -35,7 +48,9 @@ enum Plaything: String, CaseIterable, Identifiable {
     static func bat(_ t: Float) -> (side: Float, along: Float, high: Bool) { let c = t / 0.75, n = Int(c); return (n % 2 == 0 ? 1 : -1, frac(c), n % 5 == 4) }
 
     /// The pose that goes with the toy.
-    func pose(_ p: inout Pose, _ t: Float) {
+    func pose(_ p: inout Pose, _ t: Float, side: Float) {
+        if self == .furBall { FurBall.pose(&p, t, side: side); return }
+        if self == .wand { Wand.pose(&p, t); return }
         let y = spot(t).p.y, z = spot(t).p.z
         p.tailBase = V3(-13, 0, -4); p.tailUp = 0.35; p.tailCurl = 0.1; p.tailSide = sin(t * 5) * 0.6; p.tailSideCurl = sin(t * 5 - 0.9) * 0.12
         switch self {
@@ -88,12 +103,18 @@ enum Plaything: String, CaseIterable, Identifiable {
         p.hip = V3(-11, 0, 18); p.chest = V3(6, 0, 30); p.head = V3(17, 0, 50); p.hipR = 18; p.chestR = 14; p.headPitch = -0.22
         p.fl = V3(19, 7, 5); p.fr = V3(19, -7, 5); p.hl = V3(-1, 11, 5); p.hr = V3(-1, -11, 5)
     }
-    func happy(_ t: Float) -> Bool { switch self { case .mouse: let u = fmod(t, 5.6); return u > 3.2 && u < 4.6; case .fish: let u = fmod(t, 6.4); return u > 2.6 && u < 5.3; default: return false } }
+    func happy(_ t: Float) -> Bool { switch self { case .furBall: return t > FurBall.caughtAt + 0.68; case .mouse: let u = fmod(t, 5.6); return u > 3.2 && u < 4.6; case .fish: let u = fmod(t, 6.4); return u > 2.6 && u < 5.3; default: return false } }
 
     // ---- drawings
     static func draw(_ c: CGContext, _ a: Animator) {
-        let s = a.toy.spot(a.toyTime), h = a.heading, k = CGFloat(a.toyShow)
+        let s = a.toy.spot(a.toyTime), h = a.heading + a.spin, k = CGFloat(a.toyShow)
         func on(_ v: V3) -> CGPoint { CGPoint(x: 120 + CGFloat(v.x * cos(h) - v.y * sin(h)), y: 58 + CGFloat((v.x * sin(h) + v.y * cos(h)) * 0.42 + v.z * 0.9075)) }
+        if let wand = a.wand {
+            // 自定义图片没有三维模型，在贴图层绘制同一根棒子。
+            c.setLineWidth(CGFloat(wand.radius * 2)); c.setStrokeColor(NSColor(hex: "151619").cgColor)
+            c.move(to: on(wand.tip)); c.addLine(to: on(wand.end)); c.strokePath()
+            return
+        }
         let p = on(s.p), low = on(V3(s.p.x, s.p.y, 0)), far = max(0.4, 1 - CGFloat(s.p.z) / 90)
         c.saveGState(); c.setFillColor(NSColor(white: 0, alpha: 0.15 * k * far).cgColor); let w: CGFloat = a.toy == .fish ? 26 : 19; c.fillEllipse(in: CGRect(x: low.x - w / 2 * far + 2, y: low.y - 4, width: w * far, height: 6.5 * far)); c.restoreGState()
         if a.toy == .feather {                                  // the string goes up and fades
@@ -101,7 +122,13 @@ enum Plaything: String, CaseIterable, Identifiable {
             for i in 0..<14 { let f = CGFloat(i) / 14, g = CGFloat(i + 1) / 14; c.setStrokeColor(NSColor(hex: "8A6A5A").withAlphaComponent((1 - f) * 0.9 * k).cgColor); c.setLineWidth(1.3)
                 func at(_ q: CGFloat) -> CGPoint { CGPoint(x: p.x + (top.x - p.x) * q * q, y: p.y + (top.y - p.y) * q) }; c.move(to: at(f)); c.addLine(to: at(g)); c.strokePath() }
         }
-        c.saveGState(); c.translateBy(x: p.x, y: p.y); c.scaleBy(x: k * (s.back ? -1 : 1), y: k); c.rotate(by: CGFloat(s.turn) * (cos(h) <= 0 ? -1 : 1)); a.toy.paint(c, CGFloat(a.toyTime)); c.restoreGState()
+        c.saveGState(); c.translateBy(x: p.x, y: p.y); c.scaleBy(x: k * (s.back ? -1 : 1), y: k)
+        if let ball = a.furBall {
+            let amount = CGFloat(ball.compression)
+            c.translateBy(x: 0, y: -CGFloat(FurBall.size) * amount)
+            c.scaleBy(x: 1 + 0.6 * amount, y: 1 - amount)
+        }
+        c.rotate(by: CGFloat(s.turn) * (cos(h) <= 0 ? -1 : 1)); a.toy.paint(c, CGFloat(a.toyTime)); c.restoreGState()
     }
     /// One toy around (0, 0), about 26 units wide.
     func paint(_ c: CGContext, _ t: CGFloat) {
@@ -113,6 +140,26 @@ enum Plaything: String, CaseIterable, Identifiable {
         func fill(_ p: CGPath, _ k: String) { c.addPath(p); c.setFillColor(NSColor(hex: k).cgColor); c.fillPath(); c.addPath(p); c.setStrokeColor(NSColor(white: 0, alpha: 0.22).cgColor); c.setLineWidth(0.7); c.strokePath() }
         func line(_ p: CGPath, _ k: String, _ w: CGFloat, _ al: CGFloat = 1) { c.addPath(p); c.setStrokeColor(NSColor(hex: k).withAlphaComponent(al).cgColor); c.setLineWidth(w); c.strokePath() }
         switch self {
+        case .furBall:
+            // 设置图标和自定义图片使用同一层细毛，按黄金角错开毛尖。
+            let colors = [NSColor(hex: "D3A47C"), NSColor(hex: "966044"), NSColor(hex: "754830").withAlphaComponent(0)]
+            let core = CGGradient(colorsSpace: nil, colors: colors.map { $0.cgColor } as CFArray, locations: [0, 0.73, 1])!
+            c.drawRadialGradient(core, startCenter: pt(-3, 5), startRadius: 0, endCenter: .zero, endRadius: 13, options: [])
+            for (layer, color) in ["8E5636", "B47C58", "F2CAA0"].enumerated() {
+                let hairs = path { p in
+                    for i in 0..<76 {
+                        let a = CGFloat(i * 3 + layer) * 2.39996
+                        let r = 11.2 + sin(a * 17) + 1.2 * cos(a * 31)
+                        let root = 5 + 3 * sin(9 * a), bend = a + 0.13 * cos(7 * a)
+                        p.move(to: pt(root * cos(a) - 1, root * sin(a) + 1))
+                        p.addQuadCurve(to: pt(r * cos(a), r * sin(a)), control: pt(9 * cos(bend), 9 * sin(bend)))
+                    }
+                }
+                line(hairs, color, layer == 0 ? 0.8 : 0.5, layer == 2 ? 0.38 : 0.35)
+            }
+        case .wand:
+            line(path { $0.move(to: pt(-1.7, -15)); $0.addLine(to: pt(1.7, 15)) }, "111215", 4)
+            line(path { $0.move(to: pt(-2.5, -14)); $0.addLine(to: pt(0.7, 14)) }, "55565A", 0.8)
         case .mouse:
             let wag = sin(t * 14) * 3
             let tail = path { $0.move(to: pt(-10, -2)); $0.addCurve(to: pt(-23, 1 + wag), control1: pt(-15, -5), control2: pt(-18, 5 - wag)) }
@@ -146,8 +193,14 @@ enum Plaything: String, CaseIterable, Identifiable {
         NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
             guard let c = NSGraphicsContext.current?.cgContext else { return false }
             let one = r.width / 38
-            if k == .any {
-                for (i, t) in real.enumerated() { c.saveGState(); c.translateBy(x: side * (i % 2 == 0 ? 0.27 : 0.73), y: side * (i < 2 ? 0.74 : 0.25)); c.scaleBy(x: one * 0.52, y: one * 0.52); if t == .feather { c.translateBy(x: 0, y: 9) }; t.paint(c, 0.1); c.restoreGState() }
+            if k == .trio {
+                c.scaleBy(x: one, y: one)
+                c.saveGState(); c.translateBy(x: 19, y: 19); c.rotate(by: -0.35); Plaything.wand.paint(c, 0); c.restoreGState()
+                c.scaleBy(x: 0.78, y: 0.78)
+                c.translateBy(x: 12, y: 32); Plaything.yarn.paint(c, 0)
+                c.translateBy(x: 23, y: -17); Plaything.furBall.paint(c, 0)
+            } else if k == .any {
+                for (i, t) in real.prefix(4).enumerated() { c.saveGState(); c.translateBy(x: side * (i % 2 == 0 ? 0.27 : 0.73), y: side * (i < 2 ? 0.74 : 0.25)); c.scaleBy(x: one * 0.52, y: one * 0.52); if t == .feather { c.translateBy(x: 0, y: 9) }; t.paint(c, 0.1); c.restoreGState() }
             } else if k == .none { c.setStrokeColor(NSColor(white: 0, alpha: 0.35).cgColor); c.setLineWidth(2); let o = r.insetBy(dx: side * 0.26, dy: side * 0.26); c.strokeEllipse(in: o); c.move(to: CGPoint(x: side * 0.33, y: side * 0.33)); c.addLine(to: CGPoint(x: side * 0.67, y: side * 0.67)); c.strokePath() }
             else { c.translateBy(x: side / 2 + (k == .mouse ? 3 : 0) * one, y: side / 2 + (k == .feather ? 9 : k == .mouse ? -3 : 0) * one); c.scaleBy(x: one * 1.05, y: one * 1.05); k.paint(c, 0.1) }
             return true

@@ -7,15 +7,24 @@ using System.Linq;
 using static M;
 
 /// What the character plays with when it is left alone. The same as Toys.swift on the Mac.
-enum Plaything { none, any, yarn, mouse, feather, fish }
+enum Plaything { none, any, trio, yarn, wand, furBall, mouse, feather, fish }
 
 struct Spot { public V3 p; public float turn; public bool back; }
 
 static class Toys
 {
-    public static readonly Plaything[] Real = { Plaything.yarn, Plaything.mouse, Plaything.feather, Plaything.fish };
-    public static Plaything Read(string s) => Enum.TryParse(s, out Plaything p) && Enum.IsDefined(typeof(Plaything), p) ? p : Plaything.yarn;
-    public static Plaything Pick(this Plaything p) => p == Plaything.any ? Real[Math.Min(3, (int)random(0, 4))] : p == Plaything.none ? Plaything.yarn : p;
+    public static readonly Plaything[] TrioToys = { Plaything.yarn, Plaything.wand, Plaything.furBall };
+    public static readonly Plaything[] Real = { Plaything.yarn, Plaything.mouse, Plaything.feather, Plaything.fish, Plaything.wand, Plaything.furBall };
+    public static Plaything Read(string s) => Enum.TryParse(s, out Plaything p) && Enum.IsDefined(typeof(Plaything), p) ? p : Plaything.trio;
+    public static bool UsesRig(this Plaything p) => p == Plaything.wand || p == Plaything.furBall;
+
+    /// 只在一轮玩耍开始时抽一次，整段动画使用同一个玩具。
+    public static Plaything Pick(this Plaything p)
+    {
+        if (p != Plaything.any && p != Plaything.trio) return p == Plaything.none ? Plaything.yarn : p;
+        var pool = p == Plaything.trio ? TrioToys : Real;
+        return pool[(int)random(0, pool.Length)];
+    }
 
     /// One tap of the ball: from which side, how far along, and whether it flies up this time.
     static void Bat(float t, out float side, out float q, out bool high) { float c = t / 0.75f; int n = (int)c; side = n % 2 == 0 ? 1 : -1; q = frac(c); high = n % 5 == 4; }
@@ -26,6 +35,8 @@ static class Toys
         var s = new Spot();
         switch (toy)
         {
+            case Plaything.wand: s.p = Wand.Tip(t); break;
+            case Plaything.furBall: s.p = FurBall.Position(t); break;
             case Plaything.mouse:
             {
                 float u = t % 5.6f, g = 2 * PI * smooth(u / 2.8f);
@@ -53,8 +64,10 @@ static class Toys
     }
 
     /// The pose that goes with the toy.
-    public static void Pose(this Plaything toy, ref Pose p, float t)
+    public static void Pose(this Plaything toy, ref Pose p, float t, float side)
     {
+        if (toy == Plaything.furBall) { FurBall.Pose(ref p, t, side); return; }
+        if (toy == Plaything.wand) { Wand.Pose(ref p, t); return; }
         float y = toy.At(t).p.y, z = toy.At(t).p.z;
         p.tailBase = new V3(-13, 0, -4); p.tailUp = 0.35f; p.tailCurl = 0.1f; p.tailSide = sin(t * 5) * 0.6f; p.tailSideCurl = sin(t * 5 - 0.9f) * 0.12f;
         switch (toy)
@@ -126,13 +139,25 @@ static class Toys
         p.hip = new V3(-11, 0, 18); p.chest = new V3(6, 0, 30); p.head = new V3(17, 0, 50); p.hipR = 18; p.chestR = 14; p.headPitch = -0.22f;
         p.fl = new V3(19, 7, 5); p.fr = new V3(19, -7, 5); p.hl = new V3(-1, 11, 5); p.hr = new V3(-1, -11, 5);
     }
-    public static bool Happy(this Plaything toy, float t) => toy == Plaything.mouse ? t % 5.6f > 3.2f && t % 5.6f < 4.6f : toy == Plaything.fish && t % 6.4f > 2.6f && t % 6.4f < 5.3f;
+    public static bool Happy(this Plaything toy, float t) => toy switch
+    {
+        Plaything.furBall => t > FurBall.CaughtAt + 0.68f,
+        Plaything.mouse => t % 5.6f > 3.2f && t % 5.6f < 4.6f,
+        Plaything.fish => t % 6.4f > 2.6f && t % 6.4f < 5.3f,
+        _ => false
+    };
 
     // ---- drawings. Canvas units, y up.
     public static void Draw(Graphics g, Animator a)
     {
-        var s = a.toy.At(a.toyTime); float h = a.heading, k = a.toyShow;
+        var s = a.toy.At(a.toyTime); float h = a.heading + a.spin, k = a.toyShow;
         PointF On(V3 v) => new PointF(120 + v.x * cos(h) - v.y * sin(h), 58 + (v.x * sin(h) + v.y * cos(h)) * 0.42f + v.z * 0.9075f);
+        if (a.wand is Wand wand)
+        {
+            // 自定义图片没有三维模型，在贴图层绘制同一根棒子。
+            using (var pen = Round(Style.Rgb("151619"), wand.radius * 2)) g.DrawLine(pen, On(wand.tip), On(wand.end));
+            return;
+        }
         PointF p = On(s.p), low = On(new V3(s.p.x, s.p.y, 0)); float far = max(0.4f, 1 - s.p.z / 90), w = a.toy == Plaything.fish ? 26 : 19;
         using (var b = new SolidBrush(Color.FromArgb((int)(clamp01(0.15f * k * far) * 255), 0, 0, 0))) g.FillEllipse(b, low.X - w / 2 * far + 2, low.Y - 4, w * far, 6.5f * far);
         if (a.toy == Plaything.feather)     // the string goes up and fades
@@ -141,7 +166,13 @@ static class Toys
             for (int i = 0; i < 14; i++) using (var n = Round(Color.FromArgb((int)(clamp01((1 - i / 14f) * 0.9f * k) * 255), Style.Rgb("8A6A5A")), 1.3f)) g.DrawLine(n, Q(i / 14f), Q((i + 1) / 14f));
         }
         if (k < 0.02f) return;
-        var st = g.Save(); g.TranslateTransform(p.X, p.Y); g.ScaleTransform(k * (s.back ? -1 : 1), k); g.RotateTransform(s.turn * (cos(h) <= 0 ? -1 : 1) * 57.29578f); a.toy.Paint(g, a.toyTime); g.Restore(st);
+        var st = g.Save(); g.TranslateTransform(p.X, p.Y); g.ScaleTransform(k * (s.back ? -1 : 1), k);
+        if (a.furBall is FurBall ball)
+        {
+            g.TranslateTransform(0, -FurBall.Size * ball.compression);
+            g.ScaleTransform(1 + 0.6f * ball.compression, 1 - ball.compression);
+        }
+        g.RotateTransform(s.turn * (cos(h) <= 0 ? -1 : 1) * 57.29578f); a.toy.Paint(g, a.toyTime); g.Restore(st);
     }
     static Pen Round(Color c, float w) => new Pen(c, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
     static PointF P(float x, float y) => new PointF(x, y);
@@ -159,6 +190,40 @@ static class Toys
         void Line(GraphicsPath p, string k, float w, float al = 1) { using (var n = Round(Color.FromArgb((int)(al * 255), Style.Rgb(k)), w)) g.DrawPath(n, p); }
         switch (toy)
         {
+            case Plaything.furBall:
+            {
+                // 设置图标和自定义图片使用同一层细毛，按黄金角错开毛尖。
+                var core = Keep(Oval(0, 0, 13, 13));
+                using (var brush = new PathGradientBrush(core))
+                {
+                    brush.CenterPoint = P(-3, 5);
+                    brush.InterpolationColors = new ColorBlend
+                    {
+                        Colors = new[] { Style.Rgb("754830", 0), Style.Rgb("966044"), Style.Rgb("D3A47C") },
+                        Positions = new[] { 0f, 0.27f, 1f }
+                    };
+                    g.FillPath(brush, core);
+                }
+                string[] colors = { "8E5636", "B47C58", "F2CAA0" };
+                for (int layer = 0; layer < colors.Length; layer++)
+                {
+                    var hairs = Keep(new GraphicsPath());
+                    for (int i = 0; i < 76; i++)
+                    {
+                        float a = (i * 3 + layer) * 2.39996f;
+                        float r = 11.2f + sin(a * 17) + 1.2f * cos(a * 31);
+                        float root = 5 + 3 * sin(9 * a), bend = a + 0.13f * cos(7 * a);
+                        hairs.StartFigure();
+                        Bow(hairs, P(root * cos(a) - 1, root * sin(a) + 1), P(9 * cos(bend), 9 * sin(bend)), P(r * cos(a), r * sin(a)));
+                    }
+                    Line(hairs, colors[layer], layer == 0 ? 0.8f : 0.5f, layer == 2 ? 0.38f : 0.35f);
+                }
+                break;
+            }
+            case Plaything.wand:
+                using (var rod = Round(Style.Rgb("111215"), 4)) g.DrawLine(rod, -1.7f, -15, 1.7f, 15);
+                using (var light = Round(Style.Rgb("55565A"), 0.8f)) g.DrawLine(light, -2.5f, -14, 0.7f, 14);
+                break;
             case Plaything.mouse:
             {
                 float wag = sin(t * 14) * 3, w = 1.2f + abs(cos(t * 9)) * 3.4f;
@@ -198,7 +263,15 @@ static class Toys
         using (var g = Graphics.FromImage(b))
         {
             Effects.Setup(g, px, px / 38f);
-            if (toy == Plaything.any) for (int i = 0; i < 4; i++) { var st = g.Save(); g.TranslateTransform(i % 2 == 0 ? 10.3f : 27.7f, i < 2 ? 28 : 9.5f); g.ScaleTransform(0.52f, 0.52f); if (Real[i] == Plaything.feather) g.TranslateTransform(0, 9); Real[i].Paint(g, 0.1f); g.Restore(st); }
+            if (toy == Plaything.trio)
+            {
+                var st = g.Save();
+                g.TranslateTransform(19, 19); g.RotateTransform(-20); Plaything.wand.Paint(g, 0); g.Restore(st);
+                g.ScaleTransform(0.78f, 0.78f);
+                g.TranslateTransform(12, 32); Plaything.yarn.Paint(g, 0);
+                g.TranslateTransform(23, -17); Plaything.furBall.Paint(g, 0);
+            }
+            else if (toy == Plaything.any) for (int i = 0; i < 4; i++) { var st = g.Save(); g.TranslateTransform(i % 2 == 0 ? 10.3f : 27.7f, i < 2 ? 28 : 9.5f); g.ScaleTransform(0.52f, 0.52f); if (Real[i] == Plaything.feather) g.TranslateTransform(0, 9); Real[i].Paint(g, 0.1f); g.Restore(st); }
             else if (toy == Plaything.none) using (var n = Round(Color.FromArgb(90, 0, 0, 0), 1.7f)) { g.DrawEllipse(n, 9.9f, 9.9f, 18.2f, 18.2f); g.DrawLine(n, 12.6f, 12.6f, 25.4f, 25.4f); }
             else { g.TranslateTransform(19 + (toy == Plaything.mouse ? 3 : 0), 19 + (toy == Plaything.feather ? 9 : toy == Plaything.mouse ? -3 : 0)); g.ScaleTransform(1.05f, 1.05f); toy.Paint(g, 0.1f); }
         }
@@ -208,10 +281,10 @@ static class Toys
     public static void Sheet(string path)
     {
         const int cw = 200, chh = 184, cols = 18;
-        using (var o = new Bitmap(cw * 9, chh * 8, PixelFormat.Format32bppPArgb)) using (var g = Graphics.FromImage(o))
+        using (var o = new Bitmap(cw * 9, chh * 2 * Real.Length, PixelFormat.Format32bppPArgb)) using (var g = Graphics.FromImage(o))
         {
             g.Clear(Style.Rgb("F4F4F2"));
-            for (int n = 0; n < 4; n++)
+            for (int n = 0; n < Real.Length; n++)
             {
                 var a = new Animator { heading = n % 2 == 0 ? -2.35f : -0.8f, toys = Real[n] }; a.play(Act.play); var s = Style.Builtins[0];
                 for (int k = 0; k < cols; k++) { for (int i = 0; i < 21; i++) a.step(1 / 60f); using (var to = new Surface(cw, chh)) { Still.Live(to, a, s, cw / 240f); Native.GdiFlush(); g.DrawImage(to.bmp, k % 9 * cw, (n * 2 + k / 9) * chh); } }

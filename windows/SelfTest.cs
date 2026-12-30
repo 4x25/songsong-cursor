@@ -56,13 +56,180 @@ static class SelfTest
         f = Left(Plaything.fish); Check("plays nothing while you type", !Go(60, f, (t, i) => { var m = At(500, 500); m.typed = i % 60 == 0; return m; }).Contains(Act.play));
         foreach (var toy in Toys.Real)
         {
-            f = Left(toy); Go(18, f, (t, i) => At(500, 500)); Check("plays with " + toy, f.anim.act == Act.play && f.anim.toy == toy && f.anim.toyShow > 0.95f);
+            f = Left(toy); Go(11.5, f, (t, i) => At(500, 500)); Check("plays with " + toy, f.anim.act == Act.play && f.anim.toy == toy && f.anim.toyShow > 0.95f);
             float jump = 0, body = 0; var old = toy.At(0).p; for (int i = 1; i < 3000; i++) { var here = toy.At(i / 120f).p; jump = Math.Max(jump, (here - old).Length); old = here; }
             var a = new Animator { toys = toy }; a.play(Act.play); for (int i = 0; i < 1500; i++) { a.step(1 / 60f); body = new[] { body, a.pose.head.Length, a.pose.fl.Length, a.pose.hl.Length }.Max(); }
             Check(toy + " moves smoothly", jump < 5 && body < 95, jump + " " + body);
             Go(0.1, f, (t, i) => At(560, 500)); Check("drops the " + toy + " when the mouse moves", f.anim.act != Act.play); Go(0.4, f, (t, i) => At(560, 500)); Check("and it is gone", f.anim.toyShow < 0.02f);
         }
-        f = Left(Plaything.none); Check("no toy, no play", !Go(39, f, (t, i) => At(500, 500)).Contains(Act.play)); f = Left(Plaything.any); Go(18, f, (t, i) => At(500, 500)); Check("surprise picks a real toy", Toys.Real.Contains(f.anim.toy) && f.anim.act == Act.play);
+        {
+            var cat = Left(Plaything.trio);
+            Go(11, cat, (t, i) => At(500, 500));
+            var chosen = cat.anim.toy;
+            Go(1, cat, (t, i) => At(500, 500));
+            Check("random trio picks one toy for the whole round", Toys.TrioToys.SequenceEqual(new[] { Plaything.yarn, Plaything.wand, Plaything.furBall }) &&
+                  Toys.TrioToys.Contains(chosen) && cat.anim.toy == chosen && cat.anim.t > 1.4f);
+
+            var hunter = Left(Plaything.furBall);
+            var a = hunter.anim;
+            Go(10.62, hunter, (t, i) => At(500, 500));
+            var launch = Rig.Build(a.pose, Style.Builtins[0], a.heading, a.eyes, -1, a.time, furBall: a.furBall);
+            float tailTop = launch.prims.Where(prim => prim.info.x == (int)Part.tail).Max(prim => prim.b.y + prim.b.w);
+            var ball = launch.prims.Last();
+            float gap = ball.a.y - ball.a.w - tailTop;
+            Check("fur ball starts just above the tail", ball.info.x == (int)Part.furBall && gap > FurBall.Size && gap < 2 * FurBall.Size);
+            Go(0.14, hunter, (t, i) => At(500, 500));
+            Check("looks back at the fur ball", M.abs(a.pose.headYaw) > 1.4f && FurBall.Position(a.t).x < -50);
+            Go(0.35, hunter, (t, i) => At(500, 500));
+            Check("fur ball clears the ears", FurBall.Position(a.t).z > a.pose.head.z + 38);
+            Go(0.6, hunter, (t, i) => At(500, 500));
+            var bounce = new FurBall(FurBall.FirstBounce, 1);
+            Check("fur ball compresses on impact and springs back", bounce.compression > 0.1f && a.furBall?.compression == 0);
+            Check("leaps after the bouncing fur ball", a.pose.lift > 10 && a.pose.fl.x > 35 &&
+                  FurBall.Position(a.t).z > FurBall.Size && bounce.center.z == FurBall.Size && bounce.center.x >= 70);
+            Go(0.28, hunter, (t, i) => At(500, 500));
+            var landing = FurBall.Position(FurBall.CaughtAt);
+            var planted = a.pose;
+            bool steady = true;
+            for (int i = 0; i < 72; i++)
+            {
+                hunter.step(1 / 60.0, At(500, 500));
+                steady = steady && a.furBall is FurBall held && held.center.Equals(landing) && a.pose.chest.x >= planted.chest.x - 0.5f &&
+                    a.pose.hip.x >= planted.hip.x - 0.5f && a.pose.hl.x >= planted.hl.x - 0.5f && a.pose.hr.x >= planted.hr.x - 0.5f;
+            }
+            Check("holds the fur ball at the landing spot without sliding back", steady && landing.x > bounce.center.x &&
+                  new[] { a.pose.fl, a.pose.fr }.All(pawPos => (pawPos + new V3(3.2f, 0, 0) - landing).Length < FurBall.Size + 6));
+            Go(0.5, hunter, (t, i) => At(500, 500));
+            Check("puts the fur ball away after the catch", a.act != Act.play && !a.furBall.HasValue);
+        }
+        {
+            var cat = Left(Plaything.wand);
+            var a = cat.anim;
+            // 在匀速段取 40 帧（2/3 秒），避开起步和最后扑住棒尖的刹车动作。
+            Go(10.85, cat, (t, i) => At(500, 500));
+            var center = cat.pos;
+            float start = a.spin;
+            bool steady = true, leading = true, twisting = true;
+            bool leaning = true, low = true;
+            float widestLead = 0, closedAngle = 0, peakTilt = 0;
+            int pounces = 0;
+            bool airborne = false;
+            for (int i = 0; i < 40; i++)
+            {
+                cat.step(1 / 60.0, At(500, 500));
+                steady = steady && cat.pos.x == center.x && cat.pos.y == center.y;
+                if (!(a.wand is Wand rod)) { leading = false; continue; }
+                var toTip = rod.tip - (a.pose.fl + rod.frontAxis * 3.2f);
+                float gap = M.hypot(toTip.x, toTip.y) - rod.radius - 6;
+                leading = leading && rod.tip.z == rod.radius && rod.tip.y > 30 && gap > 0 && gap < 14;
+                var shaft = rod.end - rod.tip;
+                float forward = V3.Cross(rod.tip, shaft).z / M.hypot(rod.tip.x, rod.tip.y);
+                leaning = leaning && forward > 0.3f * shaft.z;
+                peakTilt = M.max(peakTilt, (float)Math.Atan2(M.hypot(shaft.x, shaft.y), shaft.z));
+                low = low && a.pose.hip.z - a.pose.chest.z > 10;
+                twisting = twisting && a.pose.headYaw > 1 && rod.frontAxis.y > 0.4f && rod.rearAxis.y < -0.25f;
+                float lead = (float)Math.Atan2(rod.tip.y, rod.tip.x);
+                widestLead = M.max(widestLead, lead);
+                var fore = (a.pose.fl + a.pose.fr) * 0.5f;
+                if (a.pose.lift > 5 && M.hypot(fore.x, fore.y) > 30 && M.max(a.pose.hl.x, a.pose.hr.x) < -20)
+                {
+                    closedAngle = M.max(closedAngle, widestLead - lead);
+                    if (!airborne) pounces++;
+                    airborne = true;
+                }
+                if (a.pose.lift < 1) airborne = false;
+            }
+            Check("wand skims the ground beside the leading paw", leading);
+            Check("wand leans forward up to 30 degrees", leaning && M.abs(peakTilt - M.PI / 6) < 0.002f);
+            Check("chest stays low as the cat closes in on the wand", low && closedAngle > 0.6f);
+            Check("head and shoulders turn ahead of the hips", twisting);
+            Check("pounces once per turn with both paws forward and hind legs extended", pounces == 2);
+            Check("circles in place three times per second following the wand", steady && M.abs(a.spin - start - 4 * M.PI) < 0.01f);
+            float before = a.spin;
+            var key = At(500, 500); key.typed = true;
+            cat.step(1 / 60.0, key);
+            Check("typing interrupts the wand without snapping", a.act != Act.play && M.abs(M.wrapAngle(a.spin - before)) < 0.21f);
+            Go(0.7, cat, (t, i) => At(500, 500));
+            Check("resumes normal heading after the wand", !a.wand.HasValue && a.spin == 0);
+
+            // 棒尖相对猫身还有领先角，按它在地面实际扫过的角度验证最后半圈。
+            float lastAngle = 0, lastStep = float.PositiveInfinity;
+            bool slowing = true;
+            int brakeFrames = 0;
+            for (int frame = 0; frame <= (int)(Wand.CaughtAt * 60); frame++)
+            {
+                float time = frame / 60f;
+                var tip = Wand.Tip(time);
+                float angle = Wand.Turn(time) + (float)Math.Atan2(tip.y, tip.x);
+                if (lastAngle >= 5 * M.PI && lastAngle < 6 * M.PI - 0.00001f)
+                {
+                    float delta = angle - lastAngle;
+                    slowing = slowing && delta >= 0 && delta < lastStep;
+                    lastStep = delta;
+                    brakeFrames++;
+                }
+                lastAngle = angle;
+            }
+            Check("wand slows throughout the final half turn", slowing && brakeFrames >= 28 && M.abs(lastAngle - 6 * M.PI) < 0.00001f);
+
+            var hunter = Left(Plaything.wand);
+            var h = hunter.anim;
+            Go(10.5 + Wand.CaughtAt + 0.35, hunter, (t, i) => At(500, 500));
+            float stopped = h.spin;
+            Check("finishes three turns before holding the wand", M.abs(stopped - 6 * M.PI) < 0.01f);
+            Go(0.5, hunter, (t, i) => At(500, 500));
+            bool holds = h.wand is Wand caught && new[] { h.pose.fl, h.pose.fr }.All(pawPos =>
+                (pawPos + new V3(3.2f, 0, 0) - caught.tip).Length < 6 + caught.radius);
+            Check("stops and grips the wand with both paws", holds && h.spin == stopped && h.pose.lift < 0.1f && h.pose.fl.y > 0 && h.pose.fr.y < 0);
+            Go(0.8, hunter, (t, i) => At(500, 500));
+            Check("puts the wand away after catching it", h.act != Act.play && !h.wand.HasValue);
+        }
+        // 覆盖抓住之后的动作切换，尤其是玩具还在缩小的前几帧。
+        foreach (var (toy, duration) in new[] { (Plaything.wand, Wand.Duration), (Plaything.furBall, FurBall.Duration) })
+        {
+            var cat = Left(toy);
+            var a = cat.anim;
+            Go(10.5 + duration - 0.08, cat, (t, i) => At(500, 500));
+            var planted = a.pose;
+            var center = cat.pos;
+            bool steady = a.act == Act.play, lifted = false;
+            int heldFrames = 0;
+            for (int i = 0; i < 120; i++)
+            {
+                cat.step(1 / 60.0, At(500, 500));
+                var p = a.pose;
+                steady = steady && cat.pos.x == center.x && cat.pos.y == center.y && (a.act == Act.play || a.act == Act.sit) &&
+                    p.chest.x >= planted.chest.x - 0.5f && p.hip.x >= planted.hip.x - 0.5f;
+                if (a.act == Act.sit && a.toyShow > 0.02f)
+                {
+                    if ((p.fl - planted.fl).Length < 0.5f && (p.fr - planted.fr).Length < 0.5f) heldFrames++;
+                    else steady = false;
+                }
+                else if (a.toyShow <= 0.02f && p.fl.z > planted.fl.z + 2) lifted = true;
+            }
+            Check($"{toy} stays pinned until it disappears", heldFrames >= 10 && a.toyShow <= 0.02f);
+            Check($"sits at the {toy} landing spot without sliding back", steady && lifted && a.act == Act.sit && a.pose.chest.z > 36);
+            var moves = Go(0.9, cat, (t, i) => At(760, 500));
+            Check($"follows the pointer again after the {toy}", moves.Contains(Act.run) && cat.gap < 45 && M.abs(a.pose.chest.x - 11) < 1);
+        }
+        {
+            // 已过睡眠时间，抓住黑棒时允许小猫睡觉。
+            var cat = Left(Plaything.wand);
+            var a = cat.anim;
+            cat.allowSleep = false;
+            Go(80, cat, (t, i) => { var m = At(500, 500); m.typed = true; return m; });
+            for (int i = 0; i < 1200; i++)
+            {
+                cat.step(1 / 60.0, At(500, 500));
+                if (a.act == Act.play && a.t > Wand.CaughtAt + 0.3f) break;
+            }
+            cat.allowSleep = true;
+            float landing = a.pose.chest.x;
+            var states = Go(4, cat, (t, i) => At(500, 500));
+            Check("sits before napping at the wand landing spot", states.Contains(Act.play) && states.Contains(Act.sit) &&
+                  a.act == Act.sleep && a.pose.chest.x >= landing - 0.5f && a.pose.chest.z < 16);
+        }
+        f = Left(Plaything.none); Check("no toy, no play", !Go(39, f, (t, i) => At(500, 500)).Contains(Act.play)); f = Left(Plaything.any); Go(11.5, f, (t, i) => At(500, 500)); Check("surprise picks a real toy", Toys.Real.Contains(f.anim.toy) && f.anim.act == Act.play);
         Check("one sound per click", Cues(1, (t, i) => Still500((n, b) => b.m.leftClicks = n == 2 ? 1 : 0, i)).SequenceEqual(new[] { Act.leftPaw })); Check("one sound per scroll", Cues(1, (t, i) => Still500((n, b) => b.m.scroll = 4, i)).SequenceEqual(new[] { Act.roll }));
         Check("one sound per volume change", Cues(1, (t, i) => Still500((n, b) => b.m.volume = n == 1 ? 0.5f : (float?)null, i)).SequenceEqual(new[] { Act.meow }));
         Check("hard shake sounds once", Cues(1.6, (t, i) => At(500 + 150 * Math.Sin(t * 2 * Math.PI * 4), 500)).SequenceEqual(new[] { Act.fall })); Check("moving and resting are silent", Cues(60, (t, i) => At(500 + Math.Min(400, 300 * t), 500)).Count == 0);

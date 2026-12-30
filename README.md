@@ -35,7 +35,9 @@ It also has a ball of yarn you can throw around the screen (in the same menu).
 
 ![Batting yarn, stalking a wind-up mouse, swatting a feather, hugging a plush fish](docs/toys.png)
 
-Leave the mouse alone for a few seconds and your cat starts to play. Pick its toy in the **Cursor** tab: a ball of yarn, a wind-up mouse, a feather, a plush fish, a surprise, or nothing.
+After about 12 seconds without mouse or keyboard input, your cat starts to play. By default, **Random trio** picks one toy per round with equal odds. Songsong bats a ball of yarn, chases a black wand in circles, or pounces on a brown fur pom-pom tossed from behind.
+
+In the **Cursor** tab, choose a single toy, turn play off, or select **Any toy** to include the wind-up mouse, feather, and plush fish in the draw.
 
 ## Songsong
 
