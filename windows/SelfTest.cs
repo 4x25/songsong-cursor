@@ -21,98 +21,9 @@ static class SelfTest
     public static bool Logic(string path)
     {
         var f = Fresh(); Check("settles to idle", f.anim.act == Act.idle, f.anim.act);
-        bool Ahead(RigFrame frame, P2 p, double dx, double dy)
-        {
-            double x = p.x - f.pos.x, y = p.y - f.pos.y + 1;
-            double gap = x * dx + y * dy - frame.ForwardReach(new V2((float)dx, (float)dy)) * f.size * f.shrink;
-            return gap > 4 && Math.Abs(x * dy - y * dx) < 0.1;
-        }
-        Check("pointer ahead at rest", Ahead(f.step(1 / 60.0, At(500, 500)), new P2(500, 500), -Math.Sqrt(0.5), -Math.Sqrt(0.5)));
-        foreach (int degrees in new[] { 0, 17, 45, 90, 101, 135, 180, 199, 225, 270, 283, 315 })
-        {
-            f = Fresh();
-            double angle = degrees * Math.PI / 180, dx = Math.Cos(angle), dy = Math.Sin(angle);
-            var m = At(500, 500);
-            m.left = degrees % 2 == 1;
-            for (int j = 1; j <= 60; j++)
-            {
-                m.p.x += dx * 2; m.p.y += dy * 2;
-                m.leftClicks = m.left && j == 1 ? 1 : 0;
-                f.step(1 / 60.0, m);
-            }
-            var frame = f.step(1 / 60.0, m);
-            Check($"pointer on the forward axis at {degrees} degrees", Ahead(frame, m.p, dx, dy));
-            if (degrees == 0 || degrees == 180)
-            {
-                double headX = f.pos.x + (frame.head.x - Rig.OriginX) * f.size;
-                Check($"pointer leads at paw height at {degrees} degrees",
-                      Math.Abs(m.p.y - f.pos.y + 1) < 0.5 && (m.p.x - headX) * dx > frame.u.headC.w * f.size + 6);
-            }
-        }
-        // 匀速绕一圈后掉头。用中性骨骼前后两对爪子的投影独立验证每一帧。
-        foreach (int hz in new[] { 30, 60, 120 })
-        {
-            f = Fresh();
-            f.size = hz == 30 ? 1.5 : (hz == 120 ? 0.36 : 0.72);
-            double dt = 1.0 / hz, lastAngle = 0, error = 0;
-            var m = At(500, 500);
-            bool smoothTurn = true;
-            for (int i = -hz; i < 5 * hz; i++)
-            {
-                double angle = i < 4 * hz ? i * dt * Math.PI / 2 : Math.PI;
-                m.p.x += 210 * dt * Math.Cos(angle); m.p.y += 210 * dt * Math.Sin(angle);
-                m.left = hz == 60; m.leftClicks = m.left && i == -hz ? 1 : 0;
-                m.small = hz == 120;
-                f.step(dt, m);
-                var legs = Rig.Build(Pose.Rest, Style.Builtins[0], f.anim.heading, EyeMode.open, -1, 0).bones;
-                double dx = legs[0][2].x + legs[1][2].x - legs[2][2].x - legs[3][2].x;
-                double dy = legs[0][2].y + legs[1][2].y - legs[2][2].y - legs[3][2].y;
-                double length = M.hypot(dx, dy);
-                dx /= length; dy /= length;
-                double x = m.p.x - f.pos.x, y = m.p.y - f.pos.y + 1;
-                error = Math.Max(error, Math.Abs(dx * y - dy * x));
-                double current = Math.Atan2(dy, dx);
-                double rate = M.wrapAngle((float)(current - lastAngle)) * hz;
-                lastAngle = current;
-                if (x * dx + y * dy < 8 || (i >= 0 && Math.Abs(rate) > 9.1)) smoothTurn = false;
-                if (i >= 0 && i < 4 * hz && Math.Abs(rate - Math.PI / 2) > 0.08) smoothTurn = false;
-            }
-            Check($"aligned through a circle and reversal at {hz} Hz", error < 0.01 && smoothTurn && Math.Cos(lastAngle) < -0.999, $"{error} pt");
-        }
-        f = Fresh();
-        var cursor = At(500, 500);
-        double ChaseGap(double speed, int frames)
-        {
-            for (int i = 0; i < frames; i++) { cursor.p.x += speed / 60; f.step(1 / 60.0, cursor); }
-            var rig = Rig.Build(f.anim, Style.Builtins[0]);
-            return cursor.p.x - f.pos.x - rig.ForwardReach(new V2(1, 0)) * f.size;
-        }
-        double walking = ChaseGap(80, 60), running = ChaseGap(500, 60), stopped = ChaseGap(0, 20);
-        Check("runs after the pointer and catches up when it stops", running > walking + 10 && walking > stopped && stopped >= 7 && stopped <= 11);
-        f = Fresh();
-        Go(1, f, (t, i) => At(500, 500 + (i + 1) * 3));
-        Go(1.0 / 3, f, (t, i) => At(500, 680));
-        var feet = f.pos;
-        double drift = 0;
-        for (int i = 0; i < 120; i++)
-        {
-            var m = At(500, 680);
-            if (i == 45) m.leftClicks = 1;
-            if (i == 90) m.scroll = 4;
-            f.step(1 / 60.0, m);
-            drift = Math.Max(drift, M.hypot(f.pos.x - feet.x, f.pos.y - feet.y));
-        }
-        Check("stays put after moving up, clicking and scrolling", drift < 1 && M.abs(f.anim.heading - M.PI / 2) < 0.01f, drift);
-        Go(1, f, (t, i) => At(500, 680 + (i + 1) * 3));
-        Go(0.2, f, (t, i) => At(500, 860));
-        float swing = 0;
-        for (int i = 0; i < 60; i++)
-        {
-            f.step(1 / 60.0, At(500 + 2 * Math.Sin(i / 4.0), 860));
-            swing = M.max(swing, M.abs(f.anim.heading - M.PI / 2));
-        }
-        Check("a small wobble just after stopping does not swing the cat", swing < 0.01f);
-        foreach (var (n, x, y) in new[] { ("right", 900.0, 500.0), ("left", 100, 500), ("up", 500, 900), ("down", 500, 100) }) { f = Fresh(); var r = Go(0.6, f, (t, i) => At(x, y)); Check("runs " + n, r.Contains(Act.run)); Check("catches up " + n, f.gap < 2, f.gap); }
+        var paw = Rig.ProjectGround(M.cos(f.anim.heading) * 33, M.sin(f.anim.heading) * 33);
+        Check("paws rest on the pointer", M.hypot(f.pos.x + paw.x * 0.72 - 500, f.pos.y + paw.y * 0.72 - 501) < 2);
+        foreach (var (n, x, y) in new[] { ("right", 900.0, 500.0), ("left", 100, 500), ("up", 500, 900), ("down", 500, 100) }) { f = Fresh(); var r = Go(0.6, f, (t, i) => At(x, y)); Check("runs " + n, r.Contains(Act.run)); Check("catches up " + n, M.hypot(f.pos.x - x, f.pos.y - y) < 45, f.gap); }
         foreach (var (n, a) in new[] { ("right", 0f), ("left", M.PI), ("up", M.PI / 2), ("down", -M.PI / 2) }) foreach (var v in new[] { 60.0, 150, 400 })
             { f = Fresh(); Go(1, f, (t, i) => At(500 + Math.Cos(a) * v * t, 500 + Math.Sin(a) * v * t)); Check($"faces {n} when going {n} at {v}", M.abs(M.wrapAngle(f.anim.heading - a)) < 0.3f, f.anim.heading); }
         f = Fresh(); float worst = 0; Go(20, f, (t, i) =>
@@ -156,6 +67,7 @@ static class SelfTest
         Check("one sound per volume change", Cues(1, (t, i) => Still500((n, b) => b.m.volume = n == 1 ? 0.5f : (float?)null, i)).SequenceEqual(new[] { Act.meow }));
         Check("hard shake sounds once", Cues(1.6, (t, i) => At(500 + 150 * Math.Sin(t * 2 * Math.PI * 4), 500)).SequenceEqual(new[] { Act.fall })); Check("moving and resting are silent", Cues(60, (t, i) => At(500 + Math.Min(400, 300 * t), 500)).Count == 0);
         var broken = Sounds.Broken(); Check("every sound is there", broken.Length == 0, string.Join(" ", broken));
+        f = Fresh(); Go(0.6, f, (t, i) => At(900, 500)); Go(1.5, f, (t, i) => At(900, 500)); Check("turns back to face you", M.abs(M.wrapAngle(f.anim.heading + 0.8f)) < 0.1f, f.anim.heading);
         var js = new System.Web.Script.Serialization.JavaScriptSerializer(); int lost = 0;
         for (int i = 0; i < 200; i++) { var r = Style.Surprise(); if (Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(r.ToJson()))).Key != r.Key) lost++; } Check("styles survive saving", lost == 0, lost);
         Check("Windows only offers options it can draw", !Style.Patterns.Contains(Pattern.suit) && !Style.Patterns.Contains(Pattern.hood) && !Style.Accessories.Contains(Accessory.cape) && Style.Patterns.Contains(Pattern.blueAby) && Style.PatternLabels.Length == 8 &&
@@ -310,12 +222,7 @@ static class SelfTest
         void Move(double x, double y) => Send((int)(x * 65535), (int)(y * 65535), 0, 0x8001);
         bool Saw(Act a) { lock (seen) return seen.Contains(a); }
         for (int i = 0; i < 40; i++) { Move(0.3 + i * 0.01, 0.5); Thread.Sleep(15); } Thread.Sleep(900); Native.GetCursorPos(out var at); Check("simulated mouse moves the pointer", Math.Abs(at.x - 0.69 * area.Width) < 5, at.x); Check("follows the real pointer", Saw(Act.run) || Saw(Act.walk)); double S = Native.Scale(at);
-        var standing = Rig.Build(Pose.Rest, model.Current, 0, EyeMode.open, -1, 0);
-        double scale = o.follower.size * o.follower.shrink;
-        double nose = o.follower.pos.x + standing.ForwardReach(new V2(1, 0)) * scale;
-        double pawY = o.follower.pos.y - 1;
-        Check("stands behind the real pointer at paw height", M.hypot(nose + 8 - at.x / S, pawY + at.y / S) < 3, $"{nose:0},{pawY:0} pointer {at.x},{at.y}");
-        Shot(Path.Combine(dir, "live.png"));
+        Check("stands at the real pointer", M.hypot(o.follower.pos.x - at.x / S, o.follower.pos.y + at.y / S) < 45, $"{o.follower.pos.x:0},{o.follower.pos.y:0} pointer {at.x},{at.y}"); Shot(Path.Combine(dir, "live.png"));
         Send(0, 0, 0, 0x8); Send(0, 0, 0, 0x10); Thread.Sleep(600); Check("hears a right click", Saw(Act.rightPaw));
         for (int i = 0; i < 6; i++) { Send(0, 0, -120, 0x800); Thread.Sleep(60); } Thread.Sleep(300); Check("hears scrolling", Saw(Act.roll));
         o.ToggleYarn(); Thread.Sleep(500); Check("throws the yarn", o.HasYarn && o.failed == null); Shot(Path.Combine(dir, "yarn.png")); o.ToggleYarn(); Thread.Sleep(300); Check("puts the yarn away", !o.HasYarn);

@@ -27,15 +27,6 @@ sealed class RigFrame
     public Uniforms u;
     public V2 head, earTop, paw;
     public List<V2[]> bones = new List<V2[]>();
-
-    /// 沿身体的地面朝向，量出脚底中心到最前方轮廓的投影距离（含描边）。
-    public float ForwardReach(V2 direction)
-    {
-        float Extent(V4 end) => (end.x - Rig.OriginX) * direction.x + (end.y - Rig.OriginY) * direction.y + end.w;
-        float reach = Extent(u.headC);
-        foreach (var part in prims) reach = max(reach, max(Extent(part.a), Extent(part.b)));
-        return reach + u.p1.y;
-    }
 }
 
 /// Canvas: 240 x 220 units, ground point of the cat at (120, 58), y up.
@@ -44,9 +35,6 @@ sealed class Rig
     public const float CanvasW = 240, CanvasH = 220, OriginX = 120, OriginY = 58;
     const float camS = 0.42f, camC = 0.9075f;       // camera looks down about 25 degrees
     public static V2 ProjectGround(float x, float y) => new V2(x, y * camS);
-
-    /// 将屏幕上的行进方向还原为地面角，与绘制时的透视压缩互逆。
-    public static float GroundHeading(float screenAngle) => (float)Math.Atan2(sin(screenAngle) / camS, cos(screenAngle));
 
     readonly RigFrame o = new RigFrame();
     readonly Pose pose; readonly float ch, sh, cx, sx, cy, sy; readonly bool rolling;
@@ -84,9 +72,6 @@ sealed class Rig
         Add(paw, 6.2f, foot, 6, Part.paw, 2);
         o.bones.Add(new[] { Flat(root), Flat(knee), Flat(paw), Flat(foot) });
     }
-
-    public static RigFrame Build(Animator a, Style style) =>
-        Build(a.pose, style, a.heading + a.spin, a.eyes, a.act == Act.loading ? frac(a.time * 1.1f) : -1, a.time);
 
     public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1) => new Rig(pose, heading).Run(s, eyes, spinner, time, shadow);
 

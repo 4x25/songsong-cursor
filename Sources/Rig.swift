@@ -29,31 +29,9 @@ struct RigFrame {
     var u = Uniforms()
     var head = V2(), earTop = V2(), paw = V2()
     var bones: [[V2]] = []
-
-    /// 沿身体的地面朝向，量出脚底中心到最前方轮廓的投影距离（含描边）。
-    func forwardReach(_ direction: V2) -> Float {
-        func extent(_ end: SIMD4<Float>) -> Float {
-            simd_dot(V2(end.x, end.y) - originU, direction) + end.w
-        }
-        var reach = extent(u.headC)
-        for part in prims {
-            reach = max(reach, extent(part.a), extent(part.b))
-        }
-        return reach + u.p1.y
-    }
 }
 
 func projectGround(_ x: Float, _ y: Float) -> V2 { V2(x, y * camS) }
-
-/// 将屏幕上的行进方向还原为地面角，与绘制时的透视压缩互逆。
-func groundHeading(_ screenAngle: Float) -> Float {
-    atan2(sin(screenAngle) / camS, cos(screenAngle))
-}
-
-func buildRig(_ a: Animator, style: Style) -> RigFrame {
-    buildRig(a.pose, style: style, heading: a.heading + a.spin, eyes: a.eyes,
-             spinner: a.act == .loading ? frac(a.time * 1.1) : -1, time: a.time, wind: a.wind)
-}
 
 func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, wind: Float = 0) -> RigFrame {
     var out = RigFrame()

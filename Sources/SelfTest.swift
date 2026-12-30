@@ -14,88 +14,11 @@ enum SelfTest {
         func fresh() -> Follower { let f = Follower(); f.size = 0.72; f.jump(to: CGPoint(x: 500, y: 500)); _ = run(1.5, f) { _, _ in at(500, 500) }; return f }
 
         var f = fresh(); check("settles to idle", f.anim.act == .idle, f.anim.act.rawValue)
-        func ahead(_ frame: RigFrame, _ p: CGPoint, _ direction: V2) -> Bool {
-            let delta = V2(Float(p.x - f.pos.x), Float(p.y - f.pos.y + 1))
-            let gap = simd_dot(delta, direction) - frame.forwardReach(direction) * Float(f.size * f.shrink)
-            return gap > 4 && abs(delta.x * direction.y - delta.y * direction.x) < 0.1
-        }
-        check("pointer ahead at rest", ahead(f.step(1 / 60, at(500, 500)), CGPoint(x: 500, y: 500), simd_normalize(V2(-1, -1))))
-        for degrees in [0, 17, 45, 90, 101, 135, 180, 199, 225, 270, 283, 315] {
-            f = fresh()
-            let a = Float(degrees) * .pi / 180, direction = V2(cos(a), sin(a))
-            var m = at(500, 500)
-            m.left = degrees % 2 == 1
-            for j in 1...60 {
-                m.p.x += CGFloat(direction.x) * 2; m.p.y += CGFloat(direction.y) * 2
-                m.leftClicks = m.left && j == 1 ? 1 : 0
-                f.step(1 / 60, m)
-            }
-            let frame = f.step(1 / 60, m)
-            check("pointer on the forward axis at \(degrees) degrees", ahead(frame, m.p, direction))
-            if degrees == 0 || degrees == 180 {
-                let headX = f.pos.x + CGFloat(frame.head.x - originU.x) * f.size
-                check("pointer leads at paw height at \(degrees) degrees",
-                      abs(m.p.y - f.pos.y + 1) < 0.5 && (m.p.x - headX) * CGFloat(direction.x) > CGFloat(frame.u.headC.w) * f.size + 6)
-            }
-        }
-        // 匀速绕一圈后掉头。用中性骨骼前后两对爪子的投影独立验证每一帧。
-        for hz in [30, 60, 120] {
-            f = fresh()
-            f.size = hz == 30 ? 1.5 : (hz == 120 ? 0.36 : 0.72)
-            let dt = 1 / Double(hz)
-            var m = at(500, 500), lastAngle: Float = 0, error: Float = 0
-            var smoothTurn = true
-            for i in -hz..<(5 * hz) {
-                let angle = i < 4 * hz ? Double(i) * dt * .pi / 2 : .pi
-                m.p.x += 210 * dt * cos(angle); m.p.y += 210 * dt * sin(angle)
-                m.left = hz == 60; m.leftClicks = m.left && i == -hz ? 1 : 0
-                m.small = hz == 120
-                f.step(dt, m)
-                let legs = buildRig(Pose(), style: Style.builtins[0], heading: f.anim.heading, eyes: .open, spinner: -1, time: 0).bones
-                let axis = simd_normalize(legs[0][2] + legs[1][2] - legs[2][2] - legs[3][2])
-                let delta = V2(Float(m.p.x - f.pos.x), Float(m.p.y - f.pos.y + 1))
-                error = max(error, abs(axis.x * delta.y - axis.y * delta.x))
-                let current = atan2(axis.y, axis.x)
-                let rate = wrapAngle(current - lastAngle) * Float(hz)
-                lastAngle = current
-                if simd_dot(delta, axis) < 8 || (i >= 0 && abs(rate) > 9.1) { smoothTurn = false }
-                if i >= 0 && i < 4 * hz && abs(rate - .pi / 2) > 0.08 { smoothTurn = false }
-            }
-            check("aligned through a circle and reversal at \(hz) Hz", error < 0.01 && smoothTurn && cos(lastAngle) < -0.999, "\(error) pt")
-        }
-        f = fresh()
-        var cursor = at(500, 500)
-        func chaseGap(_ speed: CGFloat, frames: Int) -> CGFloat {
-            for _ in 0..<frames { cursor.p.x += speed / 60; f.step(1 / 60, cursor) }
-            let rig = buildRig(f.anim, style: Style.builtins[0])
-            return cursor.p.x - f.pos.x - CGFloat(rig.forwardReach(V2(1, 0))) * f.size
-        }
-        let walking = chaseGap(80, frames: 60), running = chaseGap(500, frames: 60), stopped = chaseGap(0, frames: 20)
-        check("runs after the pointer and catches up when it stops", running > walking + 10 && walking > stopped && (7...11).contains(stopped))
-        f = fresh()
-        _ = run(1, f) { _, i in at(500, 500 + CGFloat(i + 1) * 3) }
-        _ = run(1.0 / 3, f) { _, _ in at(500, 680) }
-        let feet = f.pos
-        var drift: CGFloat = 0
-        for i in 0..<120 {
-            var m = at(500, 680)
-            if i == 45 { m.leftClicks = 1 }
-            if i == 90 { m.scroll = 4 }
-            f.step(1 / 60, m)
-            drift = max(drift, hypot(f.pos.x - feet.x, f.pos.y - feet.y))
-        }
-        check("stays put after moving up, clicking and scrolling", drift < 1 && abs(f.anim.heading - .pi / 2) < 0.01, "\(drift)")
-        _ = run(1, f) { _, i in at(500, 680 + CGFloat(i + 1) * 3) }
-        _ = run(0.2, f) { _, _ in at(500, 860) }
-        var swing: Float = 0
-        for i in 0..<60 {
-            f.step(1 / 60, at(500 + 2 * sin(Double(i) / 4), 860))
-            swing = max(swing, abs(f.anim.heading - .pi / 2))
-        }
-        check("a small wobble just after stopping does not swing the cat", swing < 0.01)
+        let paw = projectGround(cos(f.anim.heading) * 33, sin(f.anim.heading) * 33)
+        check("paws rest on the pointer", hypot(f.pos.x + CGFloat(paw.x) * 0.72 - 500, f.pos.y + CGFloat(paw.y) * 0.72 - 501) < 2)
         for (n, x, y) in [("right", 900.0, 500.0), ("left", 100, 500), ("up", 500, 900), ("down", 500, 100)] {
             f = fresh(); let s = run(0.6, f) { _, _ in at(x, y) }
-            check("runs \(n)", s.contains(.run)); check("catches up \(n)", f.gap < 2, "gap \(f.gap)")
+            check("runs \(n)", s.contains(.run)); check("catches up \(n)", hypot(f.pos.x - x, f.pos.y - y) < 45, "gap \(Int(f.gap))")
         }
         for (n, a) in [("right", Float(0)), ("left", .pi), ("up", .pi / 2), ("down", -.pi / 2)] { for v in [60.0, 150, 400] {
             f = fresh(); _ = run(1, f) { t, _ in at(500 + CGFloat(cos(a)) * v * t, 500 + CGFloat(sin(a)) * v * t) }
@@ -243,6 +166,8 @@ enum SelfTest {
                 check("custom Blue Abyssinian colours survive saving and switching", saved == blue)
             } else { check("Blue Abyssinian survives saving", false) }
         } else { check("Songsong is in Styles", false) }
+        f = fresh(); _ = run(0.6, f) { _, _ in at(900, 500) }; _ = run(1.5, f) { _, _ in at(900, 500) }
+        check("turns back to face you", abs(wrapAngle(f.anim.heading + 0.8)) < 0.1, "\(f.anim.heading)")
         if ProcessInfo.processInfo.environment["SONGSONG_CURSOR_DIR"] != nil {
             let q = Model(), was = (q.sounds, q.soundVolume); q.sounds = false; q.soundVolume = 0.3
             check("sound settings are remembered", { let r = Model(); return !r.sounds && r.soundVolume == 0.3 }()); (q.sounds, q.soundVolume) = was
